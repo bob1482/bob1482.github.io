@@ -168,10 +168,20 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
   }, [isSettingsOpen]);
 
   return (
-    <div
-      ref={settingsRef}
-      className="fixed top-3 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-2 select-none"
-    >
+    <>
+      {!isSamplerLoaded && (
+        <div
+          title="Loading piano samples..."
+          className="fixed top-4 right-4 z-40 p-2 text-zinc-400 flex items-center justify-center select-none"
+        >
+          <Loader2 className="w-4 h-4 animate-spin" />
+        </div>
+      )}
+
+      <div
+        ref={settingsRef}
+        className="fixed top-3 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-2 select-none"
+      >
       {/* Hidden File Inputs */}
       <input
         ref={midiInputRef}
@@ -197,18 +207,25 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
       />
 
       {/* Primary Top Bar */}
-      <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-zinc-950/75 backdrop-blur-md border border-white/10 shadow-xl">
+      <div className="flex items-center gap-4 px-5 py-3 bg-transparent">
         {/* L / Settings / R Sustain Controls */}
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-4">
           <button
             type="button"
             onClick={onToggleLeftSustain}
             title="Toggle Left Board Sustain (1)"
             aria-label="Toggle Left Board Sustain"
             aria-pressed={leftSustain}
-            style={leftSustain ? { backgroundColor: leftNoteColor } : undefined}
-            className={`w-5 h-5 rounded-full transition-colors cursor-pointer ${
-              leftSustain ? '' : 'bg-zinc-700/60 hover:bg-zinc-600'
+            style={{
+              backgroundColor: leftSustain ? leftNoteColor : jankoBoardColor,
+              borderColor: leftSustain ? leftNoteColor : jankoBoardColor,
+            }}
+            className={`w-10 h-10 rounded-[32%] border-[3px] transition-all cursor-pointer ${
+              leftSustain
+                ? 'opacity-100'
+                : fadeJankoMode
+                  ? 'opacity-0'
+                  : 'opacity-35 hover:opacity-70'
             }`}
           />
 
@@ -217,13 +234,13 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
             type="button"
             onClick={() => setIsSettingsOpen((prev) => !prev)}
             title="Settings"
-            className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+            className={`p-2.5 rounded-full transition-colors cursor-pointer ${
               isSettingsOpen
                 ? 'bg-white/15 text-white'
                 : 'text-zinc-300 hover:text-white hover:bg-white/10'
             }`}
           >
-            <Settings className="w-4 h-4" />
+            <Settings className="w-7 h-7" />
           </button>
 
           <button
@@ -232,21 +249,19 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
             title="Toggle Right Board Sustain (\)"
             aria-label="Toggle Right Board Sustain"
             aria-pressed={rightSustain}
-            style={rightSustain ? { backgroundColor: rightNoteColor } : undefined}
-            className={`w-5 h-5 rounded-full transition-colors cursor-pointer ${
-              rightSustain ? '' : 'bg-zinc-700/60 hover:bg-zinc-600'
+            style={{
+              backgroundColor: rightSustain ? rightNoteColor : jankoBoardColor,
+              borderColor: rightSustain ? rightNoteColor : jankoBoardColor,
+            }}
+            className={`w-10 h-10 rounded-[32%] border-[3px] transition-all cursor-pointer ${
+              rightSustain
+                ? 'opacity-100'
+                : fadeJankoMode
+                  ? 'opacity-0'
+                  : 'opacity-35 hover:opacity-70'
             }`}
           />
         </div>
-
-        {!isSamplerLoaded && (
-          <div
-            title="Loading piano samples..."
-            className="p-1.5 text-zinc-400 flex items-center justify-center"
-          >
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          </div>
-        )}
       </div>
 
       {/* Second Row: Song Transport & Timeline */}
@@ -448,5 +463,6 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
         </div>
       )}
     </div>
+    </>
   );
 };

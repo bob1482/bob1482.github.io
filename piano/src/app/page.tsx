@@ -465,45 +465,47 @@ export default function Home() {
           />
         )}
 
-        <div
-          className={
-            touchscreenMode
-              ? 'w-full h-full flex items-center justify-between px-2'
-              : ''
-          }
-        >
-          <div className={touchscreenMode ? 'z-20' : 'absolute bottom-2 left-2 z-20'}>
-            <WickiBoard
-              side="left"
-              fadeJankoMode={fadeJankoMode}
-              leftNoteColor={leftNoteColor}
-              rightNoteColor={rightNoteColor}
-              boardColor={jankoBoardColor}
-              midiInputTranspose={midiInputTranspose}
-              maximized={touchscreenMode}
-              onNoteOn={handleNoteOn}
-              onNoteOff={handleNoteOff}
-            />
-          </div>
+        {renderNoteBlocks && (
+          <div
+            className={
+              touchscreenMode
+                ? 'w-full h-full flex items-center justify-between px-2'
+                : ''
+            }
+          >
+            <div className={touchscreenMode ? 'z-20' : 'absolute bottom-2 left-2 z-20'}>
+              <WickiBoard
+                side="left"
+                fadeJankoMode={fadeJankoMode}
+                leftNoteColor={leftNoteColor}
+                rightNoteColor={rightNoteColor}
+                boardColor={jankoBoardColor}
+                midiInputTranspose={midiInputTranspose}
+                maximized={touchscreenMode}
+                onNoteOn={handleNoteOn}
+                onNoteOff={handleNoteOff}
+              />
+            </div>
 
-          <div className={touchscreenMode ? 'z-20' : 'absolute bottom-2 right-2 z-20'}>
-            <WickiBoard
-              side="right"
-              fadeJankoMode={fadeJankoMode}
-              leftNoteColor={leftNoteColor}
-              rightNoteColor={rightNoteColor}
-              boardColor={jankoBoardColor}
-              midiInputTranspose={midiInputTranspose}
-              maximized={touchscreenMode}
-              onNoteOn={handleNoteOn}
-              onNoteOff={handleNoteOff}
-            />
+            <div className={touchscreenMode ? 'z-20' : 'absolute bottom-2 right-2 z-20'}>
+              <WickiBoard
+                side="right"
+                fadeJankoMode={fadeJankoMode}
+                leftNoteColor={leftNoteColor}
+                rightNoteColor={rightNoteColor}
+                boardColor={jankoBoardColor}
+                midiInputTranspose={midiInputTranspose}
+                maximized={touchscreenMode}
+                onNoteOn={handleNoteOn}
+                onNoteOff={handleNoteOff}
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Jankó Piano */}
-      {!touchscreenMode && (
+      {!touchscreenMode && renderNoteBlocks && (
         <PianoKeyboard
           fadeJankoMode={fadeJankoMode}
           leftNoteColor={leftNoteColor}
