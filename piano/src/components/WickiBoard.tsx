@@ -339,39 +339,43 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
                 opacity: fadeJankoMode ? 0 : undefined,
               }}
             >
-              <div
-                className="flex flex-col-reverse items-center justify-start"
-                style={{ height: '27cqw', gap: '2cqw' }}
-              >
-                {Array.from({ length: topDots }, (_, i) => (
+              {maximized && (
+                <>
+                  <div
+                    className="flex flex-col-reverse items-center justify-start"
+                    style={{ height: '27cqw', gap: '2cqw' }}
+                  >
+                    {Array.from({ length: topDots }, (_, i) => (
+                      <span
+                        key={i}
+                        className="rounded-full bg-current"
+                        style={{ width: '7cqw', height: '7cqw' }}
+                      />
+                    ))}
+                  </div>
                   <span
-                    key={i}
-                    className="rounded-full bg-current"
-                    style={{ width: '7cqw', height: '7cqw' }}
-                  />
-                ))}
-              </div>
-              <span
-                className="font-bold leading-none tracking-tight flex items-baseline justify-center"
-                style={{ fontSize: jianpu.isSharp ? '28cqw' : '34cqw' }}
-              >
-                {jianpu.isSharp && (
-                  <span style={{ fontSize: '20cqw', marginRight: '1cqw' }}>#</span>
-                )}
-                {jianpu.number}
-              </span>
-              <div
-                className="flex flex-col items-center justify-start"
-                style={{ height: '27cqw', gap: '2cqw' }}
-              >
-                {Array.from({ length: bottomDots }, (_, i) => (
-                  <span
-                    key={i}
-                    className="rounded-full bg-current"
-                    style={{ width: '7cqw', height: '7cqw' }}
-                  />
-                ))}
-              </div>
+                    className="font-bold leading-none tracking-tight flex items-baseline justify-center"
+                    style={{ fontSize: jianpu.isSharp ? '28cqw' : '34cqw' }}
+                  >
+                    {jianpu.isSharp && (
+                      <span style={{ fontSize: '20cqw', marginRight: '1cqw' }}>#</span>
+                    )}
+                    {jianpu.number}
+                  </span>
+                  <div
+                    className="flex flex-col items-center justify-start"
+                    style={{ height: '27cqw', gap: '2cqw' }}
+                  >
+                    {Array.from({ length: bottomDots }, (_, i) => (
+                      <span
+                        key={i}
+                        className="rounded-full bg-current"
+                        style={{ width: '7cqw', height: '7cqw' }}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           </div>
         );
