@@ -45,6 +45,7 @@ const SAMPLE_MAP: Record<string, string> = {
 };
 
 export type NoteSide = 'left' | 'right' | 'global';
+export type AudioSide = NoteSide | 'song';
 
 class AudioEngine {
   private sampler: Tone.Sampler | null = null;
@@ -53,20 +54,23 @@ class AudioEngine {
 
   private isInitialized = false;
   private isSamplerLoaded = false;
-  private sustainState: Record<NoteSide, boolean> = {
+  private sustainState: Record<AudioSide, boolean> = {
     left: false,
     right: false,
     global: false,
+    song: false,
   };
-  private heldNotesBySide: Record<NoteSide, Map<number, number>> = {
+  private heldNotesBySide: Record<AudioSide, Map<number, number>> = {
     left: new Map(),
     right: new Map(),
     global: new Map(),
+    song: new Map(),
   };
-  private sustainedNotesBySide: Record<NoteSide, Set<number>> = {
+  private sustainedNotesBySide: Record<AudioSide, Set<number>> = {
     left: new Set(),
     right: new Set(),
     global: new Set(),
+    song: new Set(),
   };
   private samplerReadyCallbacks: Array<() => void> = [];
 
@@ -126,7 +130,7 @@ class AudioEngine {
   }
 
   private isMidiActiveAnywhere(midi: number): boolean {
-    const sides: NoteSide[] = ['left', 'right', 'global'];
+    const sides: AudioSide[] = ['left', 'right', 'global', 'song'];
     return sides.some(
       (s) => (this.heldNotesBySide[s].get(midi) ?? 0) > 0 || this.sustainedNotesBySide[s].has(midi)
     );
@@ -139,7 +143,7 @@ class AudioEngine {
     }
   }
 
-  public noteOn(midi: number, velocity = 0.8, side: NoteSide = 'global') {
+  public noteOn(midi: number, velocity = 0.8, side: AudioSide = 'global') {
     if (typeof window === 'undefined') return;
     this.initNodes();
     if (Tone.getContext().state !== 'running') {
@@ -158,7 +162,7 @@ class AudioEngine {
     }
   }
 
-  public noteOff(midi: number, side: NoteSide = 'global') {
+  public noteOff(midi: number, side: AudioSide = 'global') {
     if (!this.isInitialized) return;
     const heldCount = this.heldNotesBySide[side].get(midi) ?? 0;
     if (heldCount > 1) {
@@ -167,7 +171,8 @@ class AudioEngine {
     }
     this.heldNotesBySide[side].delete(midi);
 
-    const isSustained = this.sustainState.global || this.sustainState[side];
+    const isSustained =
+      side === 'song' ? this.sustainState.song : this.sustainState.global || this.sustainState[side];
     if (isSustained) {
       if (heldCount > 0) {
         this.sustainedNotesBySide[side].add(midi);
@@ -180,13 +185,13 @@ class AudioEngine {
     }
   }
 
-  public setSustainPedal(active: boolean, side: NoteSide = 'global') {
+  public setSustainPedal(active: boolean, side: AudioSide = 'global') {
     this.sustainState[side] = active;
     if (active) return;
 
-    const sidesToFlush: NoteSide[] = side === 'global' ? ['left', 'right', 'global'] : [side];
+    const sidesToFlush: AudioSide[] = side === 'global' ? ['left', 'right', 'global'] : [side];
     for (const targetSide of sidesToFlush) {
-      if (this.sustainState.global || this.sustainState[targetSide]) continue;
+      if ((targetSide !== 'song' && this.sustainState.global) || this.sustainState[targetSide]) continue;
       if (this.sustainedNotesBySide[targetSide].size === 0) continue;
 
       const notesToRelease = Array.from(this.sustainedNotesBySide[targetSide]);
@@ -200,7 +205,7 @@ class AudioEngine {
   }
 
   public releaseAll() {
-    (['left', 'right', 'global'] as NoteSide[]).forEach((s) => {
+    (['left', 'right', 'global', 'song'] as AudioSide[]).forEach((s) => {
       this.heldNotesBySide[s].clear();
       this.sustainedNotesBySide[s].clear();
     });

@@ -22,6 +22,7 @@ interface PianoKeyboardProps {
   leftNoteColor?: string;
   rightNoteColor?: string;
   jankoBoardColor?: string;
+  jankoButtonIcon?: string;
   jankoTranspose?: number;
   onNoteOn: (midi: number, velocity?: number, inputId?: string) => void;
   onNoteOff: (midi: number, inputId?: string) => void;
@@ -33,6 +34,7 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
   leftNoteColor = '#ffffff',
   rightNoteColor = '#ffffff',
   jankoBoardColor = '#ffffff',
+  jankoButtonIcon = '',
   jankoTranspose = 0,
   onNoteOn,
   onNoteOff,
@@ -49,10 +51,17 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
   rightColorRef.current = rightNoteColor;
   const boardColorRef = useRef(jankoBoardColor);
   boardColorRef.current = jankoBoardColor;
+  const buttonIconRef = useRef(jankoButtonIcon);
+  buttonIconRef.current = jankoButtonIcon;
   const jankoTransposeRef = useRef(jankoTranspose);
   jankoTransposeRef.current = jankoTranspose;
 
   const applyInactiveStyle = useCallback((el: HTMLDivElement, isBlack: boolean, boardColor: string) => {
+    if (buttonIconRef.current) {
+      el.style.backgroundColor = '';
+      el.style.borderColor = 'transparent';
+      return;
+    }
     el.style.backgroundColor = isBlack ? '' : boardColor;
     el.style.borderColor = boardColor;
   }, []);
@@ -84,7 +93,7 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
         }
       });
     });
-  }, [fadeJankoMode, jankoBoardColor, jankoTranspose, applyInactiveStyle]);
+  }, [fadeJankoMode, jankoBoardColor, jankoButtonIcon, jankoTranspose, applyInactiveStyle]);
 
   useEffect(() => {
     resetAllKeys();
@@ -117,11 +126,16 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
       elements.forEach((el) => {
         if (fadeJankoModeRef.current) {
           el.style.transition = 'none';
-          el.style.borderColor = color;
-          if (!isBlack) {
-            el.style.backgroundColor = color;
-          } else {
+          if (buttonIconRef.current) {
+            el.style.borderColor = 'transparent';
             el.style.backgroundColor = '';
+          } else {
+            el.style.borderColor = color;
+            if (!isBlack) {
+              el.style.backgroundColor = color;
+            } else {
+              el.style.backgroundColor = '';
+            }
           }
           el.style.opacity = '1';
         } else {
@@ -305,15 +319,26 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
                   keyElementsRef.current.delete(key.midi);
                 }
               }}
-              className={`w-full aspect-square rounded-[32%] transition-all duration-75 pointer-events-none ${
-                isBlack ? 'bg-transparent border-[3px]' : 'border-2'
+              className={`relative overflow-hidden w-full aspect-square rounded-[32%] transition-all duration-75 pointer-events-none ${
+                jankoButtonIcon ? 'bg-transparent border-0' : isBlack ? 'bg-transparent border-[3px]' : 'border-2'
               }`}
               style={{
-                backgroundColor: isBlack ? undefined : jankoBoardColor,
-                borderColor: jankoBoardColor,
+                backgroundColor: jankoButtonIcon || isBlack ? undefined : jankoBoardColor,
+                borderColor: jankoButtonIcon ? 'transparent' : jankoBoardColor,
                 opacity: fadeJankoMode ? 0 : undefined,
               }}
-            />
+            >
+              {jankoButtonIcon && (
+                <img
+                  src={jankoButtonIcon}
+                  alt=""
+                  draggable={false}
+                  className={`absolute inset-0 w-full h-full object-contain pointer-events-none ${
+                    isBlack ? 'opacity-65' : ''
+                  }`}
+                />
+              )}
+            </div>
           </div>
         ));
       })}

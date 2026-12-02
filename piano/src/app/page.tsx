@@ -11,6 +11,9 @@ import {
   loadCustomBackgroundFromDB,
   saveCustomBackgroundToDB,
   removeCustomBackgroundFromDB,
+  loadButtonIconFromDB,
+  saveButtonIconToDB,
+  removeButtonIconFromDB,
   compressImageFile,
 } from '@/lib/backgroundStorage';
 import { QWERTY_TO_MIDI, QWERTY_TO_SIDE } from '@/lib/pianoGeometry';
@@ -25,12 +28,15 @@ export default function Home() {
   const [currentSong, setCurrentSong] = useState<MidiSong | null>(null);
   const [leftSustain, setLeftSustain] = useState(false);
   const [rightSustain, setRightSustain] = useState(false);
+  const [songSustain, setSongSustain] = useState(false);
   const [backgroundImage, setBackgroundImage] = useState<string>('');
+  const [buttonIcon, setButtonIcon] = useState<string>('');
   const [isSamplerLoaded, setIsSamplerLoaded] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
-  const [renderNoteBlocks, setRenderNoteBlocks] = useState(true);
+  const [zenMode, setZenMode] = useState(false);
   const [fadeJankoMode, setFadeJankoMode] = useState(false);
   const [touchscreenMode, setTouchscreenMode] = useState(false);
+  const [hideMidiBar, setHideMidiBar] = useState(false);
   const [leftNoteColor, setLeftNoteColor] = useState('#ffffff');
   const [rightNoteColor, setRightNoteColor] = useState('#ffffff');
   const [jankoBoardColor, setJankoBoardColor] = useState('#ffffff');
@@ -43,13 +49,13 @@ export default function Home() {
   const rightSustainKeyHeldRef = useRef(false);
 
   useEffect(() => {
-    const savedRenderNotes = window.localStorage.getItem('piano:renderNoteBlocks');
-    if (savedRenderNotes !== null) {
-      setRenderNoteBlocks(savedRenderNotes === 'true');
-    }
     const savedFadeJanko = window.localStorage.getItem('piano:fadeJankoMode');
     if (savedFadeJanko !== null) {
       setFadeJankoMode(savedFadeJanko === 'true');
+    }
+    const savedHideMidiBar = window.localStorage.getItem('piano:hideMidiBar');
+    if (savedHideMidiBar !== null) {
+      setHideMidiBar(savedHideMidiBar === 'true');
     }
     const savedLeftColor = window.localStorage.getItem('piano:leftNoteColor');
     if (savedLeftColor) {
@@ -94,11 +100,15 @@ export default function Home() {
     void loadCustomBackgroundFromDB().then((bg) => {
       if (bg) setBackgroundImage(bg);
     });
+    void loadButtonIconFromDB().then((icon) => {
+      if (icon) setButtonIcon(icon);
+    });
 
     const unsubPlay = midiManager.onPlaybackStateChange(setIsPlaying);
     const unsubSustain = midiManager.onSustainChange((active, side) => {
       if (side === 'left') setLeftSustain(active);
       else if (side === 'right') setRightSustain(active);
+      else if (side === 'song') setSongSustain(active);
     });
 
     return () => {
@@ -171,18 +181,37 @@ export default function Home() {
     setBackgroundImage('');
   }, []);
 
-  const handleToggleNoteBlocks = useCallback(() => {
-    setRenderNoteBlocks((prev) => {
-      const next = !prev;
-      window.localStorage.setItem('piano:renderNoteBlocks', String(next));
-      return next;
-    });
+  const handleButtonIconSelected = useCallback(async (file: File) => {
+    try {
+      const dataUrl = await compressImageFile(file, 512, 0.9);
+      await saveButtonIconToDB(dataUrl);
+      setButtonIcon(dataUrl);
+    } catch (err) {
+      console.error('Failed to save button icon:', err);
+    }
+  }, []);
+
+  const handleClearButtonIcon = useCallback(async () => {
+    await removeButtonIconFromDB();
+    setButtonIcon('');
+  }, []);
+
+  const handleEnableZenMode = useCallback(() => {
+    setZenMode(true);
   }, []);
 
   const handleToggleFadeJankoMode = useCallback(() => {
     setFadeJankoMode((prev) => {
       const next = !prev;
       window.localStorage.setItem('piano:fadeJankoMode', String(next));
+      return next;
+    });
+  }, []);
+
+  const handleToggleHideMidiBar = useCallback(() => {
+    setHideMidiBar((prev) => {
+      const next = !prev;
+      window.localStorage.setItem('piano:hideMidiBar', String(next));
       return next;
     });
   }, []);
@@ -250,9 +279,10 @@ export default function Home() {
         return;
       }
 
-      if (e.code === 'Escape' && touchscreenMode) {
+      if (e.code === 'Escape' && (touchscreenMode || zenMode)) {
         e.preventDefault();
         setTouchscreenMode(false);
+        setZenMode(false);
         return;
       }
 
@@ -359,7 +389,7 @@ export default function Home() {
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
     };
-  }, [currentSong, touchscreenMode, handleTogglePlay, handleToggleLeftSustain, handleToggleRightSustain]);
+  }, [currentSong, touchscreenMode, zenMode, handleTogglePlay, handleToggleLeftSustain, handleToggleRightSustain]);
 
   const handleNoteOn = useCallback((midi: number, velocity = 0.85, inputId?: string, side?: 'left' | 'right') => {
     midiManager.triggerLiveNoteOn(midi, velocity, inputId, side);
@@ -417,17 +447,19 @@ export default function Home() {
       )}
 
       {/* Minimal Top HUD */}
-      {!touchscreenMode && (
+      {!touchscreenMode && !zenMode && (
         <ControlsOverlay
           isSongActive={Boolean(currentSong)}
           isPlaying={isPlaying}
-          leftSustain={leftSustain}
-          rightSustain={rightSustain}
+          leftSustain={leftSustain || songSustain}
+          rightSustain={rightSustain || songSustain}
           hasBackground={Boolean(backgroundImage)}
+          buttonIcon={buttonIcon}
           isSamplerLoaded={isSamplerLoaded}
-          renderNoteBlocks={renderNoteBlocks}
+          zenMode={zenMode}
           fadeJankoMode={fadeJankoMode}
           touchscreenMode={touchscreenMode}
+          hideMidiBar={hideMidiBar}
           leftNoteColor={leftNoteColor}
           rightNoteColor={rightNoteColor}
           jankoBoardColor={jankoBoardColor}
@@ -442,9 +474,12 @@ export default function Home() {
           onToggleRightSustain={handleToggleRightSustain}
           onBackgroundSelected={handleBackgroundSelected}
           onClearBackground={handleClearBackground}
-          onToggleNoteBlocks={handleToggleNoteBlocks}
+          onButtonIconSelected={handleButtonIconSelected}
+          onClearButtonIcon={handleClearButtonIcon}
+          onEnableZenMode={handleEnableZenMode}
           onToggleFadeJankoMode={handleToggleFadeJankoMode}
           onEnableTouchscreenMode={handleEnableTouchscreenMode}
+          onToggleHideMidiBar={handleToggleHideMidiBar}
           onLeftNoteColorChange={handleLeftNoteColorChange}
           onRightNoteColorChange={handleRightNoteColorChange}
           onJankoBoardColorChange={handleJankoBoardColorChange}
@@ -455,17 +490,19 @@ export default function Home() {
       )}
 
       {/* Falling / Rising Note Canvas & Side Wicki Boards */}
-      <div className="relative flex-1 w-full overflow-hidden z-10">
-        {!touchscreenMode && renderNoteBlocks && (
-          <SynthesiaCanvas
-            isPlaying={isPlaying}
-            jankoTranspose={jankoTranspose}
-            leftNoteColor={leftNoteColor}
-            rightNoteColor={rightNoteColor}
-          />
-        )}
+      {!zenMode && (
+        <div className="relative flex-1 w-full overflow-hidden z-10">
+          {!touchscreenMode && (
+            <SynthesiaCanvas
+              isPlaying={isPlaying}
+              jankoTranspose={jankoTranspose}
+              leftNoteColor={leftNoteColor}
+              rightNoteColor={rightNoteColor}
+              jankoBoardColor={jankoBoardColor}
+              buttonIcon={buttonIcon}
+            />
+          )}
 
-        {renderNoteBlocks && (
           <div
             className={
               touchscreenMode
@@ -479,7 +516,8 @@ export default function Home() {
                 fadeJankoMode={fadeJankoMode}
                 leftNoteColor={leftNoteColor}
                 rightNoteColor={rightNoteColor}
-                boardColor={jankoBoardColor}
+                boardColor={leftNoteColor}
+                buttonIcon={buttonIcon}
                 midiInputTranspose={midiInputTranspose}
                 maximized={touchscreenMode}
                 onNoteOn={handleNoteOn}
@@ -493,7 +531,8 @@ export default function Home() {
                 fadeJankoMode={fadeJankoMode}
                 leftNoteColor={leftNoteColor}
                 rightNoteColor={rightNoteColor}
-                boardColor={jankoBoardColor}
+                boardColor={rightNoteColor}
+                buttonIcon={buttonIcon}
                 midiInputTranspose={midiInputTranspose}
                 maximized={touchscreenMode}
                 onNoteOn={handleNoteOn}
@@ -501,16 +540,17 @@ export default function Home() {
               />
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Jankó Piano */}
-      {!touchscreenMode && renderNoteBlocks && (
+      {!touchscreenMode && !zenMode && (
         <PianoKeyboard
           fadeJankoMode={fadeJankoMode}
           leftNoteColor={leftNoteColor}
           rightNoteColor={rightNoteColor}
           jankoBoardColor={jankoBoardColor}
+          jankoButtonIcon={buttonIcon}
           jankoTranspose={jankoTranspose}
           onNoteOn={handleNoteOn}
           onNoteOff={handleNoteOff}

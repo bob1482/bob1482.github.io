@@ -23,6 +23,7 @@ interface WickiBoardProps {
   leftNoteColor?: string;
   rightNoteColor?: string;
   boardColor?: string;
+  buttonIcon?: string;
   midiInputTranspose?: number;
   maximized?: boolean;
   onNoteOn: (midi: number, velocity?: number, inputId?: string, side?: 'left' | 'right') => void;
@@ -44,6 +45,7 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
   leftNoteColor = '#ffffff',
   rightNoteColor = '#ffffff',
   boardColor = '#ffffff',
+  buttonIcon = '',
   midiInputTranspose = 0,
   maximized = false,
   onNoteOn,
@@ -67,10 +69,17 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
   rightColorRef.current = rightNoteColor;
   const boardColorRef = useRef(boardColor);
   boardColorRef.current = boardColor;
+  const buttonIconRef = useRef(buttonIcon);
+  buttonIconRef.current = buttonIcon;
   const midiInputTransposeRef = useRef(midiInputTranspose);
   midiInputTransposeRef.current = midiInputTranspose;
 
   const applyInactiveStyle = useCallback((el: HTMLDivElement, isBlack: boolean, color: string) => {
+    if (buttonIconRef.current) {
+      el.style.backgroundColor = '';
+      el.style.borderColor = 'transparent';
+      return;
+    }
     el.style.backgroundColor = isBlack ? '' : color;
     el.style.borderColor = color;
   }, []);
@@ -104,7 +113,7 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
         }
       });
     });
-  }, [fadeJankoMode, boardColor, midiInputTranspose, applyInactiveStyle]);
+  }, [fadeJankoMode, boardColor, buttonIcon, midiInputTranspose, applyInactiveStyle]);
 
   useEffect(() => {
     const handleNoteOn = (
@@ -114,8 +123,9 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
       inputId?: string,
       noteSide?: NoteSide
     ) => {
+      const isJankoMouseInput = Boolean(inputId?.startsWith('pointer:'));
       const resolvedSide = noteSide === 'left' || noteSide === 'right' ? noteSide : (midi >= 60 ? 'right' : 'left');
-      if (resolvedSide !== side) return;
+      if (!isJankoMouseInput && resolvedSide !== side) return;
 
       const boardMidi = midi - midiInputTransposeRef.current;
       const elements = keyElementsRef.current.get(boardMidi);
@@ -130,13 +140,18 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
       inputs.add(keyId);
 
       const isBlack = isBlackMidi(midi);
-      const color = resolvedSide === 'right' ? rightColorRef.current : leftColorRef.current;
+      const color = side === 'right' ? rightColorRef.current : leftColorRef.current;
 
       elements.forEach((el) => {
         if (fadeJankoModeRef.current) {
           el.style.transition = 'none';
-          el.style.borderColor = color;
-          el.style.backgroundColor = isBlack ? '' : color;
+          if (buttonIconRef.current) {
+            el.style.borderColor = 'transparent';
+            el.style.backgroundColor = '';
+          } else {
+            el.style.borderColor = color;
+            el.style.backgroundColor = isBlack ? '' : color;
+          }
           el.style.opacity = '1';
         } else {
           el.style.transition = '';
@@ -328,21 +343,31 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
                   keyElementsRef.current.delete(key.midi);
                 }
               }}
-              className={`w-full aspect-square rounded-[32%] transition-all duration-75 pointer-events-none flex flex-col items-center justify-center ${
-                isBlack ? 'bg-transparent border-[4px]' : 'border-[3px]'
+              className={`relative overflow-hidden w-full aspect-square rounded-[32%] transition-all duration-75 pointer-events-none flex flex-col items-center justify-center ${
+                buttonIcon ? 'bg-transparent border-0' : isBlack ? 'bg-transparent border-[4px]' : 'border-[3px]'
               }`}
               style={{
                 containerType: 'size',
-                backgroundColor: isBlack ? undefined : boardColor,
-                borderColor: boardColor,
+                backgroundColor: buttonIcon || isBlack ? undefined : boardColor,
+                borderColor: buttonIcon ? 'transparent' : boardColor,
                 color: labelColor,
                 opacity: fadeJankoMode ? 0 : undefined,
               }}
             >
+              {buttonIcon && (
+                <img
+                  src={buttonIcon}
+                  alt=""
+                  draggable={false}
+                  className={`absolute inset-0 w-full h-full object-contain pointer-events-none ${
+                    isBlack ? 'opacity-65' : ''
+                  }`}
+                />
+              )}
               {maximized && (
                 <>
                   <div
-                    className="flex flex-col-reverse items-center justify-start"
+                    className="relative z-10 flex flex-col-reverse items-center justify-start"
                     style={{ height: '27cqw', gap: '2cqw' }}
                   >
                     {Array.from({ length: topDots }, (_, i) => (
@@ -354,7 +379,7 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
                     ))}
                   </div>
                   <span
-                    className="font-bold leading-none tracking-tight flex items-baseline justify-center"
+                    className="relative z-10 font-bold leading-none tracking-tight flex items-baseline justify-center"
                     style={{ fontSize: jianpu.isSharp ? '28cqw' : '34cqw' }}
                   >
                     {jianpu.isSharp && (
@@ -363,7 +388,7 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
                     {jianpu.number}
                   </span>
                   <div
-                    className="flex flex-col items-center justify-start"
+                    className="relative z-10 flex flex-col items-center justify-start"
                     style={{ height: '27cqw', gap: '2cqw' }}
                   >
                     {Array.from({ length: bottomDots }, (_, i) => (

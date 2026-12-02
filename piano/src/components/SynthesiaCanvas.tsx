@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useCallback } from 'react';
-import { Application, Graphics } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { midiManager, ParsedMidiNote } from '@/lib/midiEngine';
 import {
   getKeyX,
@@ -32,6 +32,8 @@ interface SynthesiaCanvasProps {
   jankoTranspose?: number;
   leftNoteColor?: string;
   rightNoteColor?: string;
+  jankoBoardColor?: string;
+  buttonIcon?: string;
 }
 
 function parseHexColor(hex: string): number {
@@ -46,10 +48,15 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
   jankoTranspose = 0,
   leftNoteColor = '#ffffff',
   rightNoteColor = '#ffffff',
+  jankoBoardColor = '#ffffff',
+  buttonIcon = '',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<Application | null>(null);
   const graphicsRef = useRef<Graphics | null>(null);
+  const spriteContainerRef = useRef<Container | null>(null);
+  const spritePoolRef = useRef<Sprite[]>([]);
+  const noteTextureRef = useRef<Texture | null>(null);
 
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
@@ -65,6 +72,9 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
 
   const rightColorRef = useRef(parseHexColor(rightNoteColor));
   rightColorRef.current = parseHexColor(rightNoteColor);
+
+  const jankoBoardColorRef = useRef(parseHexColor(jankoBoardColor));
+  jankoBoardColorRef.current = parseHexColor(jankoBoardColor);
 
   const activeLiveNotesRef = useRef<LivePlayedNote[]>([]);
   const finishedLiveNotesRef = useRef<LivePlayedNote[]>([]);
@@ -86,6 +96,10 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
     const now = nowMs ?? performance.now();
 
     noteGraphics.clear();
+    const spriteContainer = spriteContainerRef.current;
+    const spritePool = spritePoolRef.current;
+    const noteTexture = noteTextureRef.current;
+    let spriteIndex = 0;
 
     // 1. Falling MIDI song notes
     const currentSong = midiManager.getCurrentSong();
@@ -96,10 +110,17 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
     const minMidi = trim ? TRIMMED_MIN_MIDI : MIN_MIDI;
     const maxMidi = trim ? TRIMMED_MAX_MIDI : MAX_MIDI;
 
-    const drawNoteBlock = (boardMidi: number, isBlack: boolean, yTop: number, noteH: number, side: 'left' | 'right') => {
+    const drawNoteBlock = (
+      boardMidi: number,
+      isBlack: boolean,
+      yTop: number,
+      noteH: number,
+      side: 'left' | 'right',
+      colorOverride?: number
+    ) => {
       const keyX = getKeyX(boardMidi, width, trim);
       const cellW = getKeyWidth(boardMidi, width, trim);
-      const color = side === 'right' ? rightColorRef.current : leftColorRef.current;
+      const color = colorOverride ?? (side === 'right' ? rightColorRef.current : leftColorRef.current);
       const inset = 2;
       const strokeW = 2.5;
       const halfStroke = isBlack ? strokeW / 2 : 0;
@@ -115,6 +136,25 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
       const drawH = Math.max(2, visibleH);
       const drawY = clampedBottom - drawH;
       const radius = Math.min(drawW * 0.32, drawH / 2);
+
+      if (noteTexture && spriteContainer) {
+        let sprite = spritePool[spriteIndex];
+        if (!sprite) {
+          sprite = new Sprite(noteTexture);
+          spritePool.push(sprite);
+          spriteContainer.addChild(sprite);
+        } else if (sprite.texture !== noteTexture) {
+          sprite.texture = noteTexture;
+        }
+        sprite.x = drawX;
+        sprite.y = drawY;
+        sprite.width = drawW;
+        sprite.height = drawH;
+        sprite.alpha = isBlack ? 0.65 : 1;
+        sprite.visible = true;
+        spriteIndex++;
+        return;
+      }
 
       noteGraphics.roundRect(drawX, drawY, drawW, drawH, radius);
       if (isBlack) {
@@ -170,7 +210,8 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
       const yTop = yBottom - noteH;
 
       if (yBottom >= 0 && yTop <= height && yBottom - yTop > 0) {
-        drawNoteBlock(boardMidi, isBlackMidi(n.midi), yTop, noteH, n.side);
+        const colorOverride = n.inputId?.startsWith('pointer:') ? jankoBoardColorRef.current : undefined;
+        drawNoteBlock(boardMidi, isBlackMidi(n.midi), yTop, noteH, n.side, colorOverride);
       }
     };
 
@@ -179,6 +220,10 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
     }
     for (let i = 0; i < finishedNotes.length; i++) {
       drawLiveNote(finishedNotes[i]);
+    }
+
+    for (let i = spriteIndex; i < spritePool.length; i++) {
+      spritePool[i].visible = false;
     }
 
     try {
@@ -269,6 +314,10 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
       app.stage.addChild(noteGraphics);
       graphicsRef.current = noteGraphics;
 
+      const spriteContainer = new Container();
+      app.stage.addChild(spriteContainer);
+      spriteContainerRef.current = spriteContainer;
+
       requestStaticRender();
     };
 
@@ -291,9 +340,40 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
         } catch { /* ignore */ }
         appRef.current = null;
         graphicsRef.current = null;
+        spriteContainerRef.current = null;
+        spritePoolRef.current = [];
       }
     };
   }, [requestStaticRender]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const prevTexture = noteTextureRef.current;
+
+    if (!buttonIcon) {
+      noteTextureRef.current = null;
+      if (prevTexture) prevTexture.destroy(true);
+      requestStaticRender();
+      return;
+    }
+
+    const img = new Image();
+    img.onload = () => {
+      if (cancelled) return;
+      const texture = Texture.from(img);
+      const oldTexture = noteTextureRef.current;
+      noteTextureRef.current = texture;
+      if (oldTexture && oldTexture !== texture) {
+        oldTexture.destroy(true);
+      }
+      requestStaticRender();
+    };
+    img.src = buttonIcon;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [buttonIcon, requestStaticRender]);
 
   useEffect(() => {
     const unsubOn = midiManager.onNoteOn((midi, _velocity, isLiveInput, inputId, side) => {
@@ -349,7 +429,7 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
     } else {
       requestStaticRender();
     }
-  }, [isPlaying, trimOuterOctaves, jankoTranspose, leftNoteColor, rightNoteColor, wakeLoop, requestStaticRender]);
+  }, [isPlaying, trimOuterOctaves, jankoTranspose, leftNoteColor, rightNoteColor, jankoBoardColor, wakeLoop, requestStaticRender]);
 
   useEffect(() => {
     const unsubTime = midiManager.onTimeUpdate(() => {
@@ -400,7 +480,7 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full overflow-hidden bg-transparent select-none"
+      className="relative z-30 w-full h-full overflow-hidden bg-transparent select-none pointer-events-none"
     />
   );
 };

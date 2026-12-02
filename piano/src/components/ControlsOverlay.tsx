@@ -12,8 +12,25 @@ import {
   Settings,
   Minus,
   Plus,
+  SlidersHorizontal,
+  Palette,
+  ArrowUpDown,
+  FileMusic,
 } from 'lucide-react';
 import { TimelineScrubber } from './controls/TimelineScrubber';
+
+type SettingsGroupId = 'modes' | 'appearance' | 'transpose' | 'midi';
+
+const SETTINGS_GROUPS: Array<{
+  id: SettingsGroupId;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'modes', label: 'Modes', Icon: SlidersHorizontal },
+  { id: 'appearance', label: 'Appearance', Icon: Palette },
+  { id: 'transpose', label: 'Transpose', Icon: ArrowUpDown },
+  { id: 'midi', label: 'MIDI', Icon: FileMusic },
+];
 
 interface ControlsOverlayProps {
   isSongActive: boolean;
@@ -21,10 +38,12 @@ interface ControlsOverlayProps {
   leftSustain: boolean;
   rightSustain: boolean;
   hasBackground: boolean;
+  buttonIcon: string;
   isSamplerLoaded: boolean;
-  renderNoteBlocks: boolean;
+  zenMode: boolean;
   fadeJankoMode: boolean;
   touchscreenMode: boolean;
+  hideMidiBar: boolean;
   leftNoteColor: string;
   rightNoteColor: string;
   jankoBoardColor: string;
@@ -39,9 +58,12 @@ interface ControlsOverlayProps {
   onToggleRightSustain: () => void;
   onBackgroundSelected: (file: File) => void;
   onClearBackground: () => void;
-  onToggleNoteBlocks: () => void;
+  onButtonIconSelected: (file: File) => void;
+  onClearButtonIcon: () => void;
+  onEnableZenMode: () => void;
   onToggleFadeJankoMode: () => void;
   onEnableTouchscreenMode: () => void;
+  onToggleHideMidiBar: () => void;
   onLeftNoteColorChange: (color: string) => void;
   onRightNoteColorChange: (color: string) => void;
   onJankoBoardColorChange: (color: string) => void;
@@ -49,6 +71,33 @@ interface ControlsOverlayProps {
   onMidiTransposeChange: (semitones: number) => void;
   onMidiInputTransposeChange: (semitones: number) => void;
 }
+
+interface ToggleRowProps {
+  label: string;
+  checked: boolean;
+  onToggle: () => void;
+}
+
+const ToggleRow: React.FC<ToggleRowProps> = ({ label, checked, onToggle }) => (
+  <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+    <span className="text-xs font-medium text-white">{label}</span>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={onToggle}
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+        checked ? 'bg-white' : 'bg-zinc-700'
+      }`}
+    >
+      <span
+        className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+          checked ? 'translate-x-4.5 bg-black' : 'translate-x-1 bg-zinc-300'
+        }`}
+      />
+    </button>
+  </div>
+);
 
 interface TransposeRowProps {
   label: string;
@@ -67,7 +116,7 @@ const TransposeRow: React.FC<TransposeRowProps> = ({
   upLabel,
   resetTitle,
 }) => (
-  <div className="border-t border-white/10 pt-3 flex items-center justify-between gap-3">
+  <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
     <span className="text-xs font-medium text-white">{label}</span>
     <div className="flex items-center gap-1 shrink-0">
       <button
@@ -113,10 +162,12 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
   leftSustain,
   rightSustain,
   hasBackground,
+  buttonIcon,
   isSamplerLoaded,
-  renderNoteBlocks,
+  zenMode,
   fadeJankoMode,
   touchscreenMode,
+  hideMidiBar,
   leftNoteColor,
   rightNoteColor,
   jankoBoardColor,
@@ -131,9 +182,12 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
   onToggleRightSustain,
   onBackgroundSelected,
   onClearBackground,
-  onToggleNoteBlocks,
+  onButtonIconSelected,
+  onClearButtonIcon,
+  onEnableZenMode,
   onToggleFadeJankoMode,
   onEnableTouchscreenMode,
+  onToggleHideMidiBar,
   onLeftNoteColorChange,
   onRightNoteColorChange,
   onJankoBoardColorChange,
@@ -143,8 +197,10 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
 }) => {
   const midiInputRef = useRef<HTMLInputElement>(null);
   const bgInputRef = useRef<HTMLInputElement>(null);
+  const iconInputRef = useRef<HTMLInputElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [activeGroup, setActiveGroup] = useState<SettingsGroupId>('modes');
 
   useEffect(() => {
     if (!isSettingsOpen) return;
@@ -205,6 +261,17 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
           e.target.value = '';
         }}
       />
+      <input
+        ref={iconInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) onButtonIconSelected(file);
+          e.target.value = '';
+        }}
+      />
 
       {/* Primary Top Bar */}
       <div className="flex items-center gap-4 px-5 py-3 bg-transparent">
@@ -217,17 +284,22 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
             aria-label="Toggle Left Board Sustain"
             aria-pressed={leftSustain}
             style={{
-              backgroundColor: leftSustain ? leftNoteColor : jankoBoardColor,
-              borderColor: leftSustain ? leftNoteColor : jankoBoardColor,
+              backgroundColor: buttonIcon ? 'transparent' : leftNoteColor,
+              borderColor: buttonIcon ? 'transparent' : leftNoteColor,
             }}
-            className={`w-10 h-10 rounded-[32%] border-[3px] transition-all cursor-pointer ${
-              leftSustain
-                ? 'opacity-100'
-                : fadeJankoMode
-                  ? 'opacity-0'
-                  : 'opacity-35 hover:opacity-70'
-            }`}
-          />
+            className={`w-10 h-10 rounded-[32%] overflow-hidden transition-all cursor-pointer ${
+              buttonIcon ? 'border-0' : 'border-[3px]'
+            } ${(fadeJankoMode ? leftSustain : !leftSustain) ? 'opacity-100' : 'opacity-0'}`}
+          >
+            {buttonIcon && (
+              <img
+                src={buttonIcon}
+                alt=""
+                draggable={false}
+                className="w-full h-full object-contain pointer-events-none"
+              />
+            )}
+          </button>
 
           {/* Settings Button */}
           <button
@@ -250,22 +322,27 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
             aria-label="Toggle Right Board Sustain"
             aria-pressed={rightSustain}
             style={{
-              backgroundColor: rightSustain ? rightNoteColor : jankoBoardColor,
-              borderColor: rightSustain ? rightNoteColor : jankoBoardColor,
+              backgroundColor: buttonIcon ? 'transparent' : rightNoteColor,
+              borderColor: buttonIcon ? 'transparent' : rightNoteColor,
             }}
-            className={`w-10 h-10 rounded-[32%] border-[3px] transition-all cursor-pointer ${
-              rightSustain
-                ? 'opacity-100'
-                : fadeJankoMode
-                  ? 'opacity-0'
-                  : 'opacity-35 hover:opacity-70'
-            }`}
-          />
+            className={`w-10 h-10 rounded-[32%] overflow-hidden transition-all cursor-pointer ${
+              buttonIcon ? 'border-0' : 'border-[3px]'
+            } ${(fadeJankoMode ? rightSustain : !rightSustain) ? 'opacity-100' : 'opacity-0'}`}
+          >
+            {buttonIcon && (
+              <img
+                src={buttonIcon}
+                alt=""
+                draggable={false}
+                className="w-full h-full object-contain pointer-events-none"
+              />
+            )}
+          </button>
         </div>
       </div>
 
       {/* Second Row: Song Transport & Timeline */}
-      {isSongActive && (
+      {isSongActive && !hideMidiBar && (
         <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-zinc-950/75 backdrop-blur-md border border-white/10 shadow-xl">
           <button
             type="button"
@@ -293,171 +370,230 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
 
       {/* Centered Settings Popover (automatically sits below second row when a song is loaded) */}
       {isSettingsOpen && (
-        <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 w-64 p-3 rounded-2xl bg-zinc-950/95 backdrop-blur-md border border-white/10 shadow-2xl space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-medium text-white">Render Note Blocks</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={renderNoteBlocks}
-              onClick={onToggleNoteBlocks}
-              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                renderNoteBlocks ? 'bg-white' : 'bg-zinc-700'
-              }`}
-            >
-              <span
-                className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
-                  renderNoteBlocks ? 'translate-x-4.5 bg-black' : 'translate-x-1 bg-zinc-300'
-                }`}
-              />
-            </button>
-          </div>
-
-          <div className="border-t border-white/10 pt-3 flex items-center justify-between gap-3">
-            <span className="text-xs font-medium text-white">Fade Jankó Keys</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={fadeJankoMode}
-              onClick={onToggleFadeJankoMode}
-              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                fadeJankoMode ? 'bg-white' : 'bg-zinc-700'
-              }`}
-            >
-              <span
-                className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
-                  fadeJankoMode ? 'translate-x-4.5 bg-black' : 'translate-x-1 bg-zinc-300'
-                }`}
-              />
-            </button>
-          </div>
-
-          <div className="border-t border-white/10 pt-3 flex items-center justify-between gap-3">
-            <span className="text-xs font-medium text-white">Touchscreen Mode</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={touchscreenMode}
-              onClick={onEnableTouchscreenMode}
-              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                touchscreenMode ? 'bg-white' : 'bg-zinc-700'
-              }`}
-            >
-              <span
-                className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
-                  touchscreenMode ? 'translate-x-4.5 bg-black' : 'translate-x-1 bg-zinc-300'
-                }`}
-              />
-            </button>
-          </div>
-
-          <div className="border-t border-white/10 pt-3 flex items-center justify-between gap-3">
-            <span className="text-xs font-medium text-white">Note Colors</span>
-            <div className="flex items-center gap-2 shrink-0">
-              <label
-                title="Left note block color"
-                className="flex items-center gap-1 cursor-pointer"
-              >
-                <span className="text-[10px] font-mono text-zinc-400">L</span>
-                <input
-                  type="color"
-                  value={leftNoteColor}
-                  onChange={(e) => onLeftNoteColorChange(e.target.value)}
-                  aria-label="Left note block color"
-                  className="w-6 h-6 rounded-full border border-white/20 bg-transparent cursor-pointer p-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-none"
-                />
-              </label>
-              <label
-                title="Right note block color"
-                className="flex items-center gap-1 cursor-pointer"
-              >
-                <span className="text-[10px] font-mono text-zinc-400">R</span>
-                <input
-                  type="color"
-                  value={rightNoteColor}
-                  onChange={(e) => onRightNoteColorChange(e.target.value)}
-                  aria-label="Right note block color"
-                  className="w-6 h-6 rounded-full border border-white/20 bg-transparent cursor-pointer p-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-none"
-                />
-              </label>
+        <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 w-[440px] sm:w-[480px] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-120px)] rounded-2xl bg-zinc-950/95 backdrop-blur-md border border-white/10 shadow-2xl flex overflow-hidden">
+          {/* Left Sidebar */}
+          <div className="w-36 sm:w-40 shrink-0 border-r border-white/10 bg-zinc-900/50 p-2 flex flex-col">
+            <div className="px-2.5 py-2 text-xs font-semibold text-zinc-200 tracking-wide">
+              Settings
             </div>
+            <nav aria-label="Settings groups" className="flex flex-col gap-0.5 mt-1">
+              {SETTINGS_GROUPS.map(({ id, label, Icon }) => {
+                const isActive = activeGroup === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveGroup(id)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer text-left ${
+                      isActive
+                        ? 'bg-white/12 text-white'
+                        : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                );
+              })}
+            </nav>
           </div>
 
-          <div className="border-t border-white/10 pt-3 flex items-center justify-between gap-3">
-            <span className="text-xs font-medium text-white">Jankó Board Color</span>
-            <input
-              type="color"
-              value={jankoBoardColor}
-              onChange={(e) => onJankoBoardColorChange(e.target.value)}
-              aria-label="Jankó board color"
-              title="Jankó board color"
-              className="w-6 h-6 rounded-full border border-white/20 bg-transparent cursor-pointer p-0 shrink-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-none"
-            />
-          </div>
-
-          <TransposeRow
-            label="MIDI Transpose"
-            value={midiTranspose}
-            onChange={onMidiTransposeChange}
-            downLabel="Transpose down 1 semitone"
-            upLabel="Transpose up 1 semitone"
-            resetTitle="Reset transpose to 0"
-          />
-
-          <TransposeRow
-            label="Input Transpose"
-            value={midiInputTranspose}
-            onChange={onMidiInputTransposeChange}
-            downLabel="Transpose MIDI inputs down 1 semitone"
-            upLabel="Transpose MIDI inputs up 1 semitone"
-            resetTitle="Reset input transpose to 0"
-          />
-
-          <TransposeRow
-            label="Jankó Transpose"
-            value={jankoTranspose}
-            onChange={onJankoTransposeChange}
-            downLabel="Transpose Jankó board down 1 semitone"
-            upLabel="Transpose Jankó board up 1 semitone"
-            resetTitle="Reset Jankó board transpose to 0"
-          />
-
-          <div className="border-t border-white/10 pt-3 flex items-center justify-between gap-3">
-            <span className="text-xs font-medium text-white">MIDI File</span>
-            <button
-              type="button"
-              onClick={() => midiInputRef.current?.click()}
-              title="Load MIDI file"
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs font-medium text-white transition-colors cursor-pointer shrink-0"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              Upload
-            </button>
-          </div>
-
-          <div className="border-t border-white/10 pt-3 flex items-center justify-between gap-3">
-            <span className="text-xs font-medium text-white">Background</span>
-            <div className="flex items-center gap-1 shrink-0">
+          {/* Right Content Pane */}
+          <div className="flex-1 min-w-0 flex flex-col">
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/10">
+              <span className="text-xs font-semibold text-white">
+                {SETTINGS_GROUPS.find((g) => g.id === activeGroup)?.label}
+              </span>
               <button
                 type="button"
-                onClick={() => bgInputRef.current?.click()}
-                title="Set custom background image"
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs font-medium text-white transition-colors cursor-pointer"
+                onClick={() => setIsSettingsOpen(false)}
+                title="Close settings"
+                aria-label="Close settings"
+                className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
-                <ImageIcon className="w-3.5 h-3.5" />
-                {hasBackground ? 'Change' : 'Set'}
+                <X className="w-3.5 h-3.5" />
               </button>
-              {hasBackground && (
-                <button
-                  type="button"
-                  onClick={onClearBackground}
-                  title="Remove custom background"
-                  aria-label="Remove custom background"
-                  className="p-1.5 rounded-full text-zinc-400 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+            </div>
+
+            <div className="p-3 overflow-y-auto">
+              <div className="rounded-xl bg-white/[0.04] border border-white/10 divide-y divide-white/10 overflow-hidden">
+                {activeGroup === 'modes' && (
+                  <>
+                    <ToggleRow label="Zen Mode" checked={zenMode} onToggle={onEnableZenMode} />
+                    <ToggleRow
+                      label="Performance Mode"
+                      checked={fadeJankoMode}
+                      onToggle={onToggleFadeJankoMode}
+                    />
+                    <ToggleRow
+                      label="Touchscreen Mode"
+                      checked={touchscreenMode}
+                      onToggle={onEnableTouchscreenMode}
+                    />
+                  </>
+                )}
+
+                {activeGroup === 'appearance' && (
+                  <>
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                      <span className="text-xs font-medium text-white">Note Colors</span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <label
+                          title="Left note block color"
+                          className="flex items-center gap-1 cursor-pointer"
+                        >
+                          <span className="text-[10px] font-mono text-zinc-400">L</span>
+                          <input
+                            type="color"
+                            value={leftNoteColor}
+                            onChange={(e) => onLeftNoteColorChange(e.target.value)}
+                            aria-label="Left note block color"
+                            className="w-6 h-6 rounded-full border border-white/20 bg-transparent cursor-pointer p-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-none"
+                          />
+                        </label>
+                        <label
+                          title="Right note block color"
+                          className="flex items-center gap-1 cursor-pointer"
+                        >
+                          <span className="text-[10px] font-mono text-zinc-400">R</span>
+                          <input
+                            type="color"
+                            value={rightNoteColor}
+                            onChange={(e) => onRightNoteColorChange(e.target.value)}
+                            aria-label="Right note block color"
+                            className="w-6 h-6 rounded-full border border-white/20 bg-transparent cursor-pointer p-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-none"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                      <span className="text-xs font-medium text-white">Jankó Board Color</span>
+                      <input
+                        type="color"
+                        value={jankoBoardColor}
+                        onChange={(e) => onJankoBoardColorChange(e.target.value)}
+                        aria-label="Jankó board color"
+                        title="Jankó board color"
+                        className="w-6 h-6 rounded-full border border-white/20 bg-transparent cursor-pointer p-0 shrink-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-none"
+                      />
+                    </div>
+
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                      <span className="text-xs font-medium text-white">Background</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => bgInputRef.current?.click()}
+                          title="Set custom background image"
+                          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs font-medium text-white transition-colors cursor-pointer"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          {hasBackground ? 'Change' : 'Set'}
+                        </button>
+                        {hasBackground && (
+                          <button
+                            type="button"
+                            onClick={onClearBackground}
+                            title="Remove custom background"
+                            aria-label="Remove custom background"
+                            className="p-1.5 rounded-full text-zinc-400 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-medium text-white">Button Icon</span>
+                        {buttonIcon && (
+                          <img
+                            src={buttonIcon}
+                            alt="Custom button icon"
+                            className="w-4 h-4 rounded object-contain bg-white/5 shrink-0"
+                          />
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => iconInputRef.current?.click()}
+                          title="Set custom icon for buttons and notes"
+                          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs font-medium text-white transition-colors cursor-pointer"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          {buttonIcon ? 'Change' : 'Set'}
+                        </button>
+                        {buttonIcon && (
+                          <button
+                            type="button"
+                            onClick={onClearButtonIcon}
+                            title="Reset custom button icon"
+                            aria-label="Reset custom button icon"
+                            className="p-1.5 rounded-full text-zinc-400 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {activeGroup === 'transpose' && (
+                  <>
+                    <TransposeRow
+                      label="MIDI Transpose"
+                      value={midiTranspose}
+                      onChange={onMidiTransposeChange}
+                      downLabel="Transpose down 1 semitone"
+                      upLabel="Transpose up 1 semitone"
+                      resetTitle="Reset transpose to 0"
+                    />
+                    <TransposeRow
+                      label="Input Transpose"
+                      value={midiInputTranspose}
+                      onChange={onMidiInputTransposeChange}
+                      downLabel="Transpose MIDI inputs down 1 semitone"
+                      upLabel="Transpose MIDI inputs up 1 semitone"
+                      resetTitle="Reset input transpose to 0"
+                    />
+                    <TransposeRow
+                      label="Jankó Transpose"
+                      value={jankoTranspose}
+                      onChange={onJankoTransposeChange}
+                      downLabel="Transpose Jankó board down 1 semitone"
+                      upLabel="Transpose Jankó board up 1 semitone"
+                      resetTitle="Reset Jankó board transpose to 0"
+                    />
+                  </>
+                )}
+
+                {activeGroup === 'midi' && (
+                  <>
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                      <span className="text-xs font-medium text-white">MIDI File</span>
+                      <button
+                        type="button"
+                        onClick={() => midiInputRef.current?.click()}
+                        title="Load MIDI file"
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs font-medium text-white transition-colors cursor-pointer shrink-0"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        Upload
+                      </button>
+                    </div>
+                    <ToggleRow
+                      label="Hide MIDI Bar"
+                      checked={hideMidiBar}
+                      onToggle={onToggleHideMidiBar}
+                    />
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </div>

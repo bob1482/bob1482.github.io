@@ -3,7 +3,7 @@
  */
 
 import { Midi } from '@tonejs/midi';
-import { audioEngine, NoteSide } from './audioEngine';
+import { audioEngine, AudioSide, NoteSide } from './audioEngine';
 import { MIN_MIDI, MAX_MIDI } from './pianoGeometry';
 
 export interface ParsedMidiNote {
@@ -16,11 +16,17 @@ export interface ParsedMidiNote {
   side: 'left' | 'right';
 }
 
+export interface MidiSustainEvent {
+  time: number;
+  active: boolean;
+}
+
 export interface MidiSong {
   id: string;
   title: string;
   duration: number;
   notes: ParsedMidiNote[];
+  sustainEvents: MidiSustainEvent[];
 }
 
 interface WebMidiInputPort {
@@ -35,7 +41,7 @@ interface WebMidiAccessObject {
 
 type NoteListener = (midi: number, velocity: number, isLiveInput: boolean, inputId?: string, side?: NoteSide) => void;
 type NoteOffListener = (midi: number, isLiveInput: boolean, inputId?: string) => void;
-type SustainListener = (active: boolean, side: NoteSide) => void;
+type SustainListener = (active: boolean, side: AudioSide) => void;
 type TimeUpdateListener = (currentTime: number, duration: number) => void;
 type PlaybackStateListener = (isPlaying: boolean) => void;
 type TransposeListener = (semitones: number) => void;
@@ -63,6 +69,8 @@ class MidiManager {
   private midiInputTranspose = 0;
 
   private nextNoteIndex = 0;
+  private nextSustainIndex = 0;
+  private songSustainActive = false;
   private activeSongNotes = new Map<string, { note: ParsedMidiNote; playedMidi: number }>();
 
   public async initWebMidi(): Promise<void> {
@@ -151,9 +159,18 @@ class MidiManager {
     const midi = new Midi(buffer);
 
     const rawNotes: Array<Omit<ParsedMidiNote, 'side'>> = [];
+    const sustainEvents: MidiSustainEvent[] = [];
     const trackPitchSums = new Map<number, { sum: number; count: number }>();
 
     midi.tracks.forEach((track, trackIndex) => {
+      const sustainCCs = track.controlChanges[64] ?? [];
+      sustainCCs.forEach((cc) => {
+        sustainEvents.push({
+          time: cc.time,
+          active: cc.value >= 0.5,
+        });
+      });
+
       track.notes.forEach((n) => {
         if (n.midi >= MIN_MIDI && n.midi <= MAX_MIDI) {
           rawNotes.push({
@@ -192,12 +209,17 @@ class MidiManager {
     }));
 
     notes.sort((a, b) => a.time - b.time);
+    sustainEvents.sort((a, b) => {
+      if (a.time !== b.time) return a.time - b.time;
+      return Number(a.active) - Number(b.active);
+    });
 
     return {
       id: `upload-${Date.now()}`,
       title: file.name.replace(/\.(mid|midi)$/i, ''),
       duration: midi.duration || (notes.length > 0 ? Math.max(...notes.map((n) => n.time + n.duration)) : 0),
       notes,
+      sustainEvents,
     };
   }
 
@@ -206,6 +228,7 @@ class MidiManager {
     this.currentSong = song;
     this.playbackTime = 0;
     this.nextNoteIndex = 0;
+    this.nextSustainIndex = 0;
     this.notifyTimeUpdate();
   }
 
@@ -214,6 +237,7 @@ class MidiManager {
     this.currentSong = null;
     this.playbackTime = 0;
     this.nextNoteIndex = 0;
+    this.nextSustainIndex = 0;
     this.notifyTimeUpdate();
   }
 
@@ -263,6 +287,11 @@ class MidiManager {
       this.seek(0);
     }
 
+    const sustainEvents = this.currentSong.sustainEvents;
+    const isSustainActive =
+      this.nextSustainIndex > 0 && sustainEvents[this.nextSustainIndex - 1]?.active === true;
+    this.setSongSustain(isSustainActive);
+
     this.isPlaying = true;
     this.lastTickTime = performance.now();
     this.playbackStateListeners.forEach((cb) => cb(true));
@@ -289,6 +318,7 @@ class MidiManager {
     this.releaseActiveSongNotes();
     this.playbackTime = 0;
     this.nextNoteIndex = 0;
+    this.nextSustainIndex = 0;
     this.playbackStateListeners.forEach((cb) => cb(false));
     this.notifyTimeUpdate();
   }
@@ -305,15 +335,36 @@ class MidiManager {
       idx++;
     }
     this.nextNoteIndex = idx;
+
+    const sustainEvents = this.currentSong.sustainEvents;
+    let sIdx = 0;
+    while (sIdx < sustainEvents.length && sustainEvents[sIdx].time < clamped) {
+      sIdx++;
+    }
+    this.nextSustainIndex = sIdx;
+
+    if (this.isPlaying) {
+      const isSustainActive = sIdx > 0 && sustainEvents[sIdx - 1]?.active === true;
+      this.setSongSustain(isSustainActive);
+    }
+
     this.notifyTimeUpdate();
+  }
+
+  private setSongSustain(active: boolean) {
+    if (this.songSustainActive === active) return;
+    this.songSustainActive = active;
+    audioEngine.setSustainPedal(active, 'song');
+    this.sustainListeners.forEach((cb) => cb(active, 'song'));
   }
 
   private releaseActiveSongNotes() {
     for (const [key, entry] of this.activeSongNotes.entries()) {
-      audioEngine.noteOff(entry.playedMidi);
+      audioEngine.noteOff(entry.playedMidi, 'song');
       this.noteOffListeners.forEach((cb) => cb(entry.playedMidi, false, `song:${key}`));
     }
     this.activeSongNotes.clear();
+    this.setSongSustain(false);
   }
 
   private tick = () => {
@@ -325,6 +376,25 @@ class MidiManager {
     this.playbackTime += dt;
 
     const notes = this.currentSong.notes;
+    const sustainEvents = this.currentSong.sustainEvents;
+
+    // Release finished notes before updating sustain so re-pedaling flushes prior notes cleanly
+    for (const [key, entry] of this.activeSongNotes.entries()) {
+      if (entry.note.time + entry.note.duration <= this.playbackTime) {
+        this.activeSongNotes.delete(key);
+        audioEngine.noteOff(entry.playedMidi, 'song');
+        this.noteOffListeners.forEach((cb) => cb(entry.playedMidi, false, `song:${key}`));
+      }
+    }
+
+    // Apply sustain pedal (CC 64) events up to the current playback time
+    while (
+      this.nextSustainIndex < sustainEvents.length &&
+      sustainEvents[this.nextSustainIndex].time <= this.playbackTime
+    ) {
+      this.setSongSustain(sustainEvents[this.nextSustainIndex].active);
+      this.nextSustainIndex++;
+    }
 
     // Trigger newly started notes
     while (this.nextNoteIndex < notes.length && notes[this.nextNoteIndex].time <= this.playbackTime) {
@@ -333,19 +403,10 @@ class MidiManager {
       if (playedMidi >= MIN_MIDI && playedMidi <= MAX_MIDI) {
         const key = `${this.nextNoteIndex}`;
         this.activeSongNotes.set(key, { note, playedMidi });
-        audioEngine.noteOn(playedMidi, note.velocity);
+        audioEngine.noteOn(playedMidi, note.velocity, 'song');
         this.noteOnListeners.forEach((cb) => cb(playedMidi, note.velocity, false, `song:${key}`, note.side));
       }
       this.nextNoteIndex++;
-    }
-
-    // Release finished notes
-    for (const [key, entry] of this.activeSongNotes.entries()) {
-      if (entry.note.time + entry.note.duration <= this.playbackTime) {
-        this.activeSongNotes.delete(key);
-        audioEngine.noteOff(entry.playedMidi);
-        this.noteOffListeners.forEach((cb) => cb(entry.playedMidi, false, `song:${key}`));
-      }
     }
 
     this.notifyTimeUpdate();

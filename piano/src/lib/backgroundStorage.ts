@@ -3,94 +3,107 @@
 const DB_NAME = 'synthesia_assets_db';
 const STORE_NAME = 'settings_media';
 const BG_KEY = 'custom_background_image';
+const BUTTON_ICON_KEY = 'custom_button_icon';
 
-/**
- * Safely saves a custom background image data string into IndexedDB
- */
-export async function saveCustomBackgroundToDB(dataUrl: string): Promise<void> {
+function openAssetsDB(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME);
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function saveAssetToDB(key: string, dataUrl: string): Promise<void> {
   if (typeof window === 'undefined' || !window.indexedDB) return;
+  const db = await openAssetsDB();
   return new Promise((resolve, reject) => {
     try {
-      const request = indexedDB.open(DB_NAME, 1);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          db.createObjectStore(STORE_NAME);
-        }
-      };
-      request.onsuccess = () => {
-        const db = request.result;
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        const store = tx.objectStore(STORE_NAME);
-        store.put(dataUrl, BG_KEY);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      };
-      request.onerror = () => reject(request.error);
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(dataUrl, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
     } catch (e) {
       reject(e);
     }
   });
 }
 
+async function loadAssetFromDB(key: string): Promise<string | null> {
+  if (typeof window === 'undefined' || !window.indexedDB) return null;
+  try {
+    const db = await openAssetsDB();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const getReq = tx.objectStore(STORE_NAME).get(key);
+      getReq.onsuccess = () => resolve((getReq.result as string) || null);
+      getReq.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function removeAssetFromDB(key: string): Promise<void> {
+  if (typeof window === 'undefined' || !window.indexedDB) return;
+  try {
+    const db = await openAssetsDB();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
+/**
+ * Safely saves a custom background image data string into IndexedDB
+ */
+export async function saveCustomBackgroundToDB(dataUrl: string): Promise<void> {
+  return saveAssetToDB(BG_KEY, dataUrl);
+}
+
 /**
  * Safely loads the custom background image data string from IndexedDB
  */
 export async function loadCustomBackgroundFromDB(): Promise<string | null> {
-  if (typeof window === 'undefined' || !window.indexedDB) return null;
-  return new Promise(resolve => {
-    try {
-      const request = indexedDB.open(DB_NAME, 1);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          db.createObjectStore(STORE_NAME);
-        }
-      };
-      request.onsuccess = () => {
-        const db = request.result;
-        const tx = db.transaction(STORE_NAME, 'readonly');
-        const store = tx.objectStore(STORE_NAME);
-        const getReq = store.get(BG_KEY);
-        getReq.onsuccess = () => {
-          resolve((getReq.result as string) || null);
-        };
-        getReq.onerror = () => resolve(null);
-      };
-      request.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
+  return loadAssetFromDB(BG_KEY);
 }
 
 /**
  * Removes the custom background image from IndexedDB
  */
 export async function removeCustomBackgroundFromDB(): Promise<void> {
-  if (typeof window === 'undefined' || !window.indexedDB) return;
-  return new Promise(resolve => {
-    try {
-      const request = indexedDB.open(DB_NAME, 1);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          db.createObjectStore(STORE_NAME);
-        }
-      };
-      request.onsuccess = () => {
-        const db = request.result;
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        const store = tx.objectStore(STORE_NAME);
-        store.delete(BG_KEY);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      };
-      request.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
+  return removeAssetFromDB(BG_KEY);
+}
+
+/**
+ * Safely saves a custom button/note icon data string into IndexedDB
+ */
+export async function saveButtonIconToDB(dataUrl: string): Promise<void> {
+  return saveAssetToDB(BUTTON_ICON_KEY, dataUrl);
+}
+
+/**
+ * Safely loads the custom button/note icon data string from IndexedDB
+ */
+export async function loadButtonIconFromDB(): Promise<string | null> {
+  return loadAssetFromDB(BUTTON_ICON_KEY);
+}
+
+/**
+ * Removes the custom button/note icon from IndexedDB
+ */
+export async function removeButtonIconFromDB(): Promise<void> {
+  return removeAssetFromDB(BUTTON_ICON_KEY);
 }
 
 /**
