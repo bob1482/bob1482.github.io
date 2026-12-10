@@ -43,6 +43,8 @@ export default function Home() {
   const [jankoTranspose, setJankoTranspose] = useState(0);
   const [midiTranspose, setMidiTranspose] = useState(0);
   const [midiInputTranspose, setMidiInputTranspose] = useState(0);
+  const [sustainTime, setSustainTime] = useState(1.2);
+  const [reverbWet, setReverbWet] = useState(0.5);
 
   const pressedKeysRef = useRef<Map<string, { midi: number; side: 'left' | 'right' }>>(new Map());
   const leftSustainKeyHeldRef = useRef(false);
@@ -92,6 +94,24 @@ export default function Home() {
         const clamped = Math.max(-24, Math.min(24, parsed));
         setMidiInputTranspose(clamped);
         midiManager.setMidiInputTranspose(clamped);
+      }
+    }
+    const savedSustainTime = window.localStorage.getItem('piano:sustainTime');
+    if (savedSustainTime !== null) {
+      const parsed = Number.parseFloat(savedSustainTime);
+      if (!Number.isNaN(parsed)) {
+        const clamped = Math.max(0.1, Math.min(5.0, parsed));
+        setSustainTime(clamped);
+        audioEngine.setSustainTime(clamped);
+      }
+    }
+    const savedReverbWet = window.localStorage.getItem('piano:reverbWet');
+    if (savedReverbWet !== null) {
+      const parsed = Number.parseFloat(savedReverbWet);
+      if (!Number.isNaN(parsed)) {
+        const clamped = Math.max(0, Math.min(1, parsed));
+        setReverbWet(clamped);
+        audioEngine.setReverbWet(clamped);
       }
     }
     audioEngine.preload();
@@ -216,7 +236,21 @@ export default function Home() {
     });
   }, []);
 
+  const requestFullscreen = useCallback(() => {
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    if (doc.fullscreenElement || doc.webkitFullscreenElement) return;
+    const el = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    if (el.requestFullscreen) {
+      void el.requestFullscreen().catch(() => {});
+    } else if (el.webkitRequestFullscreen) {
+      void Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
+    }
+  }, []);
+
   const handleEnableTouchscreenMode = useCallback(() => {
+    requestFullscreen();
     setTouchscreenMode(true);
     setFadeJankoMode(false);
     window.localStorage.setItem('piano:fadeJankoMode', 'false');
@@ -224,7 +258,7 @@ export default function Home() {
     audioEngine.setSustainPedal(true, 'left');
     setRightSustain(true);
     audioEngine.setSustainPedal(true, 'right');
-  }, []);
+  }, [requestFullscreen]);
 
   const handleLeftNoteColorChange = useCallback((color: string) => {
     setLeftNoteColor(color);
@@ -263,6 +297,20 @@ export default function Home() {
     setMidiInputTranspose(clamped);
     midiManager.setMidiInputTranspose(clamped);
     window.localStorage.setItem('piano:midiInputTranspose', String(clamped));
+  }, []);
+
+  const handleSustainTimeChange = useCallback((seconds: number) => {
+    const clamped = Math.max(0.1, Math.min(5.0, seconds));
+    setSustainTime(clamped);
+    audioEngine.setSustainTime(clamped);
+    window.localStorage.setItem('piano:sustainTime', String(clamped));
+  }, []);
+
+  const handleReverbWetChange = useCallback((wet: number) => {
+    const clamped = Math.max(0, Math.min(1, wet));
+    setReverbWet(clamped);
+    audioEngine.setReverbWet(clamped);
+    window.localStorage.setItem('piano:reverbWet', String(clamped));
   }, []);
 
   // QWERTY Keyboard, 1 / Backslash Sustain & Transport Hotkeys
@@ -399,23 +447,8 @@ export default function Home() {
     midiManager.triggerLiveNoteOff(midi, inputId, side);
   }, []);
 
-  const handleTouchscreenFullscreen = useCallback(() => {
-    if (!touchscreenMode) return;
-    const doc = document as Document & { webkitFullscreenElement?: Element | null };
-    if (doc.fullscreenElement || doc.webkitFullscreenElement) return;
-    const el = document.documentElement as HTMLElement & {
-      webkitRequestFullscreen?: () => Promise<void> | void;
-    };
-    if (el.requestFullscreen) {
-      void el.requestFullscreen().catch(() => {});
-    } else if (el.webkitRequestFullscreen) {
-      void Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
-    }
-  }, [touchscreenMode]);
-
   return (
     <main
-      onPointerDownCapture={handleTouchscreenFullscreen}
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragOver(true);
@@ -466,6 +499,8 @@ export default function Home() {
           jankoTranspose={jankoTranspose}
           midiTranspose={midiTranspose}
           midiInputTranspose={midiInputTranspose}
+          sustainTime={sustainTime}
+          reverbWet={reverbWet}
           onMidiFileSelected={handleLoadMidiFile}
           onTogglePlay={handleTogglePlay}
           onSeek={handleSeek}
@@ -486,6 +521,8 @@ export default function Home() {
           onJankoTransposeChange={handleJankoTransposeChange}
           onMidiTransposeChange={handleMidiTransposeChange}
           onMidiInputTransposeChange={handleMidiInputTransposeChange}
+          onSustainTimeChange={handleSustainTimeChange}
+          onReverbWetChange={handleReverbWetChange}
         />
       )}
 

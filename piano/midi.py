@@ -4,6 +4,7 @@ import signal
 import atexit
 import argparse
 import selectors
+import threading
 from evdev import InputDevice, categorize, ecodes
 import rtmidi
 
@@ -166,6 +167,11 @@ def parse_args():
         action="store_true",
         help="List all detected input devices and exit."
     )
+    parser.add_argument(
+        "--no-gui",
+        action="store_true",
+        help="Run in terminal without the status indicator window."
+    )
     return parser.parse_args()
 
 
@@ -197,8 +203,16 @@ def setup_midi_outputs():
     return outputs
 
 
-def main():
-    args = parse_args()
+def main(args=None, stop_event=None, on_status=None):
+    if args is None:
+        args = parse_args()
+
+    def fail(msg):
+        print(msg)
+        if on_status:
+            on_status(msg.splitlines()[0], is_error=True)
+            return
+        sys.exit(1)
 
     if args.list:
         print("Detected Input Devices:")
@@ -212,15 +226,13 @@ def main():
     device_paths = resolve_device_paths(args.device)
 
     if not device_paths:
-        print("[Error] No suitable keyboard input device found in /dev/input/by-id/.")
         print("Use --list to see all available devices.")
-        sys.exit(1)
+        return fail("[Error] No keyboard input device found.")
 
     # Setup MIDI outputs
     midi_outputs = setup_midi_outputs()
     if not midi_outputs:
-        print("[Error] Failed to initialize any MIDI output ports.")
-        sys.exit(1)
+        return fail("[Error] Failed to initialize MIDI output ports.")
 
     # Open and grab ALL matching input interfaces
     devices = []
@@ -242,9 +254,14 @@ def main():
             print(f"[Warning] Failed to open device {path}: {e}")
 
     if not devices:
-        print("\n[Error] Could not grab any input devices.")
-        print("If another instance is running, stop it with: pkill -f a.py")
-        sys.exit(1)
+        print("If another instance is running, stop it with: pkill -f midi.py")
+        sel.close()
+        for out, _ in midi_outputs:
+            try:
+                out.close_port()
+            except Exception:
+                pass
+        return fail("[Error] Could not grab any input devices.")
 
     def broadcast_midi(msg):
         for out, _ in midi_outputs:
@@ -286,14 +303,17 @@ def main():
             print("\nKeyboard interfaces released.")
 
     atexit.register(cleanup)
-    signal.signal(signal.SIGTERM, lambda s, f: sys.exit(0))
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, lambda s, f: sys.exit(0))
 
     print("start")
+    if on_status:
+        on_status("● MIDI Keyboard is ON", is_error=False)
 
     # Event Loop across all grabbed interfaces
     try:
-        while True:
-            for key, _ in sel.select():
+        while stop_event is None or not stop_event.is_set():
+            for key, _ in sel.select(timeout=0.2):
                 dev = key.fileobj
                 try:
                     events = dev.read()
@@ -343,5 +363,89 @@ def main():
         cleanup()
 
 
+def run_with_gui(args):
+    import gi
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk, Gdk, GLib
+
+    stop_event = threading.Event()
+    app = Gtk.Application(application_id="io.github.bob1482.midi")
+
+    def on_activate(gtk_app):
+        win = Gtk.ApplicationWindow(application=gtk_app)
+        win.set_title("MIDI")
+        win.set_decorated(False)
+        win.set_resizable(False)
+        win.add_css_class("pill-window")
+
+        css = Gtk.CssProvider()
+        css.load_from_data(
+            b"window.pill-window { background: transparent; box-shadow: none; }"
+            b".pill-bar { background-color: #242424; border-radius: 14px; "
+            b"border: 1px solid rgba(255, 255, 255, 0.14); padding: 6px 10px; }"
+            b".dot-starting { color: #71717a; font-size: 14px; }"
+            b".dot-on { color: #22c55e; font-size: 14px; }"
+            b".dot-err { color: #ef4444; font-size: 14px; }"
+        )
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(),
+            css,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+        )
+
+        pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        pill.add_css_class("pill-bar")
+
+        dot = Gtk.Label(label="●")
+        dot.add_css_class("dot-starting")
+
+        close_btn = Gtk.Button.new_from_icon_name("window-close-symbolic")
+        close_btn.add_css_class("circular")
+        close_btn.add_css_class("flat")
+        close_btn.connect("clicked", lambda _b: win.close())
+
+        pill.append(dot)
+        pill.append(close_btn)
+
+        handle = Gtk.WindowHandle()
+        handle.set_child(pill)
+        win.set_child(handle)
+
+        def on_status(msg, is_error=False):
+            def _update():
+                dot.remove_css_class("dot-starting")
+                dot.remove_css_class("dot-on")
+                dot.remove_css_class("dot-err")
+                dot.add_css_class("dot-err" if is_error else "dot-on")
+                if is_error:
+                    win.set_title(msg)
+                    dot.set_tooltip_text(msg)
+                return False
+
+            GLib.idle_add(_update)
+
+        worker = threading.Thread(
+            target=main,
+            args=(args, stop_event, on_status),
+            daemon=True,
+        )
+
+        def on_close(_win):
+            stop_event.set()
+            worker.join(timeout=1.0)
+            return False
+
+        win.connect("close-request", on_close)
+        worker.start()
+        win.present()
+
+    app.connect("activate", on_activate)
+    app.run(None)
+
+
 if __name__ == '__main__':
-    main()
+    cli_args = parse_args()
+    if cli_args.list or cli_args.no_gui:
+        main(cli_args)
+    else:
+        run_with_gui(cli_args)

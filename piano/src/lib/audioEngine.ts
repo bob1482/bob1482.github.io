@@ -2,7 +2,7 @@
  * Lightweight Audio Engine powered by Tone.js
  *
  * - Salamander Grand Piano (Tone.Sampler)
- * - Hardcoded Reverb (50% wet) & Low-Pass Filter (2000 Hz)
+ * - Configurable Reverb (default 50% wet) & Low-Pass Filter (2000 Hz)
  * - Sustain pedal handling
  */
 
@@ -54,6 +54,8 @@ class AudioEngine {
 
   private isInitialized = false;
   private isSamplerLoaded = false;
+  private reverbWet = 0.5;
+  private sustainTime = 1.2;
   private sustainState: Record<AudioSide, boolean> = {
     left: false,
     right: false,
@@ -78,7 +80,7 @@ class AudioEngine {
     if (this.isInitialized || typeof window === 'undefined') return;
     this.isInitialized = true;
 
-    this.reverb = new Tone.Reverb({ decay: 2.5, wet: 0.5 }).toDestination();
+    this.reverb = new Tone.Reverb({ decay: 2.5, wet: this.reverbWet }).toDestination();
     this.lowPassFilter = new Tone.Filter({
       type: 'lowpass',
       frequency: 2000,
@@ -88,7 +90,7 @@ class AudioEngine {
     this.sampler = new Tone.Sampler({
       urls: SAMPLE_MAP,
       baseUrl: SALAMANDER_BASE_URL,
-      release: 1.2,
+      release: this.sustainTime,
       onload: () => {
         this.isSamplerLoaded = true;
         this.samplerReadyCallbacks.forEach((cb) => cb());
@@ -202,6 +204,30 @@ class AudioEngine {
         }
       }
     }
+  }
+
+  public setReverbWet(wet: number) {
+    const clamped = Math.max(0, Math.min(1, wet));
+    this.reverbWet = clamped;
+    if (this.reverb) {
+      this.reverb.wet.value = clamped;
+    }
+  }
+
+  public getReverbWet(): number {
+    return this.reverbWet;
+  }
+
+  public setSustainTime(seconds: number) {
+    const clamped = Math.max(0.1, Math.min(5.0, seconds));
+    this.sustainTime = clamped;
+    if (this.sampler) {
+      this.sampler.release = clamped;
+    }
+  }
+
+  public getSustainTime(): number {
+    return this.sustainTime;
   }
 
   public releaseAll() {

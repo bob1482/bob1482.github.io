@@ -16,10 +16,11 @@ import {
   Palette,
   ArrowUpDown,
   FileMusic,
+  Volume2,
 } from 'lucide-react';
 import { TimelineScrubber } from './controls/TimelineScrubber';
 
-type SettingsGroupId = 'modes' | 'appearance' | 'transpose' | 'midi';
+type SettingsGroupId = 'modes' | 'audio' | 'appearance' | 'transpose' | 'midi';
 
 const SETTINGS_GROUPS: Array<{
   id: SettingsGroupId;
@@ -27,6 +28,7 @@ const SETTINGS_GROUPS: Array<{
   Icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'modes', label: 'Modes', Icon: SlidersHorizontal },
+  { id: 'audio', label: 'Audio', Icon: Volume2 },
   { id: 'appearance', label: 'Appearance', Icon: Palette },
   { id: 'transpose', label: 'Transpose', Icon: ArrowUpDown },
   { id: 'midi', label: 'MIDI', Icon: FileMusic },
@@ -50,6 +52,8 @@ interface ControlsOverlayProps {
   jankoTranspose: number;
   midiTranspose: number;
   midiInputTranspose: number;
+  sustainTime: number;
+  reverbWet: number;
   onMidiFileSelected: (file: File) => void;
   onTogglePlay: () => void;
   onSeek: (time: number) => void;
@@ -70,6 +74,8 @@ interface ControlsOverlayProps {
   onJankoTransposeChange: (semitones: number) => void;
   onMidiTransposeChange: (semitones: number) => void;
   onMidiInputTransposeChange: (semitones: number) => void;
+  onSustainTimeChange: (seconds: number) => void;
+  onReverbWetChange: (wet: number) => void;
 }
 
 interface ToggleRowProps {
@@ -174,6 +180,8 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
   jankoTranspose,
   midiTranspose,
   midiInputTranspose,
+  sustainTime,
+  reverbWet,
   onMidiFileSelected,
   onTogglePlay,
   onSeek,
@@ -194,6 +202,8 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
   onJankoTransposeChange,
   onMidiTransposeChange,
   onMidiInputTransposeChange,
+  onSustainTimeChange,
+  onReverbWetChange,
 }) => {
   const midiInputRef = useRef<HTMLInputElement>(null);
   const bgInputRef = useRef<HTMLInputElement>(null);
@@ -431,6 +441,49 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
                       checked={touchscreenMode}
                       onToggle={onEnableTouchscreenMode}
                     />
+                  </>
+                )}
+
+                {activeGroup === 'audio' && (
+                  <>
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                      <span className="text-xs font-medium text-white">Sustain Timer</span>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <input
+                          type="range"
+                          min={0.1}
+                          max={5}
+                          step={0.1}
+                          value={sustainTime}
+                          onChange={(e) => onSustainTimeChange(Number.parseFloat(e.target.value))}
+                          aria-label="Sustain Timer"
+                          title={`Sustain Timer: ${sustainTime.toFixed(1)}s`}
+                          className="w-28 cursor-pointer"
+                        />
+                        <span className="w-9 text-right text-xs font-mono text-zinc-300 tabular-nums">
+                          {sustainTime.toFixed(1)}s
+                        </span>
+                      </div>
+                    </div>
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                      <span className="text-xs font-medium text-white">Reverb</span>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.01}
+                          value={reverbWet}
+                          onChange={(e) => onReverbWetChange(Number.parseFloat(e.target.value))}
+                          aria-label="Reverb"
+                          title={`Reverb: ${Math.round(reverbWet * 100)}%`}
+                          className="w-28 cursor-pointer"
+                        />
+                        <span className="w-9 text-right text-xs font-mono text-zinc-300 tabular-nums">
+                          {Math.round(reverbWet * 100)}%
+                        </span>
+                      </div>
+                    </div>
                   </>
                 )}
 
