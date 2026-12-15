@@ -4,20 +4,18 @@ import React, { memo, useCallback, useRef, useEffect } from 'react';
 import {
   PIANO_KEYS,
   PIANO_KEYS_BY_MIDI,
-  MIN_MIDI,
-  MAX_MIDI,
-  TRIMMED_MIN_MIDI,
-  TRIMMED_MAX_MIDI,
-  getTotalWidthUnits,
+  getJankoRangeBounds,
   getKeyLayoutPercent,
   isBlackMidi,
   getMidiNoteName,
+  type JankoRange,
 } from '@/lib/pianoGeometry';
 import { midiManager } from '@/lib/midiEngine';
 import type { NoteSide } from '@/lib/audioEngine';
 
 interface PianoKeyboardProps {
   trimOuterOctaves?: boolean;
+  mobileMode?: boolean;
   fadeJankoMode?: boolean;
   leftNoteColor?: string;
   rightNoteColor?: string;
@@ -30,6 +28,7 @@ interface PianoKeyboardProps {
 
 export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
   trimOuterOctaves = true,
+  mobileMode = false,
   fadeJankoMode = false,
   leftNoteColor = '#ffffff',
   rightNoteColor = '#ffffff',
@@ -97,7 +96,7 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
 
   useEffect(() => {
     resetAllKeys();
-  }, [jankoTranspose, resetAllKeys]);
+  }, [jankoTranspose, mobileMode, resetAllKeys]);
 
   useEffect(() => {
     const handleNoteOn = (
@@ -272,10 +271,9 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
     };
   }, [getMidiFromPoint, onNoteOn, onNoteOff, resetAllKeys]);
 
-  const minMidi = trimOuterOctaves ? TRIMMED_MIN_MIDI : MIN_MIDI;
-  const maxMidi = trimOuterOctaves ? TRIMMED_MAX_MIDI : MAX_MIDI;
+  const rangeMode: JankoRange = mobileMode ? 'mobile' : trimOuterOctaves;
+  const { minMidi, maxMidi, totalWidthUnits } = getJankoRangeBounds(rangeMode);
   const visibleKeys = PIANO_KEYS.filter((k) => k.midi >= minMidi && k.midi <= maxMidi);
-  const totalWidthUnits = getTotalWidthUnits(trimOuterOctaves);
 
   return (
     <nav
@@ -287,7 +285,7 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
       style={{ height: `calc((100vw / ${totalWidthUnits}) * 4 + 12px)` }}
     >
       {visibleKeys.flatMap((key) => {
-        const { leftPercent, widthPercent, row } = getKeyLayoutPercent(key.midi, trimOuterOctaves);
+        const { leftPercent, widthPercent, row } = getKeyLayoutPercent(key.midi, rangeMode);
         const soundingMidi = key.midi + jankoTranspose;
         const isBlack = isBlackMidi(soundingMidi);
         const noteName = getMidiNoteName(soundingMidi);

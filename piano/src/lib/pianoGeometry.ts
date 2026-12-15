@@ -16,11 +16,45 @@ export const MIN_MIDI = 17; // F0
 export const MAX_MIDI = 112; // E8
 export const TRIMMED_MIN_MIDI = MIN_MIDI + 12; // F1
 export const TRIMMED_MAX_MIDI = MAX_MIDI - 12; // E7
+export const MOBILE_MIN_MIDI = MIN_MIDI + 24; // F2 (3 octaves: F2–E5)
+export const MOBILE_MAX_MIDI = MOBILE_MIN_MIDI + 35; // E5
 export const JANKO_COLS = 48;
 export const JANKO_TOTAL_WIDTH_UNITS = 48.5;
 
-export function getTotalWidthUnits(trimOuterOctaves = false): number {
-  return trimOuterOctaves ? JANKO_TOTAL_WIDTH_UNITS - 12 : JANKO_TOTAL_WIDTH_UNITS;
+export type JankoRange = boolean | 'full' | 'trimmed' | 'mobile';
+
+export function getJankoRangeBounds(range: JankoRange = false): {
+  minMidi: number;
+  maxMidi: number;
+  colOffset: number;
+  totalWidthUnits: number;
+} {
+  if (range === 'mobile') {
+    return {
+      minMidi: MOBILE_MIN_MIDI,
+      maxMidi: MOBILE_MAX_MIDI,
+      colOffset: 12,
+      totalWidthUnits: JANKO_TOTAL_WIDTH_UNITS - 30,
+    };
+  }
+  if (range === true || range === 'trimmed') {
+    return {
+      minMidi: TRIMMED_MIN_MIDI,
+      maxMidi: TRIMMED_MAX_MIDI,
+      colOffset: 6,
+      totalWidthUnits: JANKO_TOTAL_WIDTH_UNITS - 12,
+    };
+  }
+  return {
+    minMidi: MIN_MIDI,
+    maxMidi: MAX_MIDI,
+    colOffset: 0,
+    totalWidthUnits: JANKO_TOTAL_WIDTH_UNITS,
+  };
+}
+
+export function getTotalWidthUnits(range: JankoRange = false): number {
+  return getJankoRangeBounds(range).totalWidthUnits;
 }
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -79,38 +113,40 @@ for (const k of PIANO_KEYS) {
   PIANO_KEYS_BY_MIDI[k.midi] = k;
 }
 
-export function getKeyX(midi: number, totalWidth: number, trimOuterOctaves = false): number {
+export function getKeyX(midi: number, totalWidth: number, range: JankoRange = false): number {
   const key = PIANO_KEYS_BY_MIDI[midi];
   if (!key) return 0;
-  if (trimOuterOctaves && (midi < TRIMMED_MIN_MIDI || midi > TRIMMED_MAX_MIDI)) return 0;
-  const col = trimOuterOctaves ? key.col - 6 : key.col;
+  const { minMidi, maxMidi, colOffset, totalWidthUnits } = getJankoRangeBounds(range);
+  if (midi < minMidi || midi > maxMidi) return 0;
+  const col = key.col - colOffset;
   const xUnit = col + (key.row === 0 ? 0.5 : 0);
-  return (xUnit / getTotalWidthUnits(trimOuterOctaves)) * totalWidth;
+  return (xUnit / totalWidthUnits) * totalWidth;
 }
 
-export function getKeyWidth(midi: number, totalWidth: number, trimOuterOctaves = false): number {
+export function getKeyWidth(midi: number, totalWidth: number, range: JankoRange = false): number {
   if (!PIANO_KEYS_BY_MIDI[midi]) return 0;
-  if (trimOuterOctaves && (midi < TRIMMED_MIN_MIDI || midi > TRIMMED_MAX_MIDI)) return 0;
-  return totalWidth / getTotalWidthUnits(trimOuterOctaves);
+  const { minMidi, maxMidi, totalWidthUnits } = getJankoRangeBounds(range);
+  if (midi < minMidi || midi > maxMidi) return 0;
+  return totalWidth / totalWidthUnits;
 }
 
-export function getKeyLayoutPercent(midi: number, trimOuterOctaves = false): {
+export function getKeyLayoutPercent(midi: number, range: JankoRange = false): {
   leftPercent: number;
   widthPercent: number;
   row: 0 | 1;
 } {
   const key = PIANO_KEYS_BY_MIDI[midi];
   if (!key) return { leftPercent: 0, widthPercent: 0, row: 1 };
-  if (trimOuterOctaves && (midi < TRIMMED_MIN_MIDI || midi > TRIMMED_MAX_MIDI)) {
+  const { minMidi, maxMidi, colOffset, totalWidthUnits } = getJankoRangeBounds(range);
+  if (midi < minMidi || midi > maxMidi) {
     return { leftPercent: 0, widthPercent: 0, row: key.row };
   }
 
-  const col = trimOuterOctaves ? key.col - 6 : key.col;
-  const totalUnits = getTotalWidthUnits(trimOuterOctaves);
+  const col = key.col - colOffset;
   const xUnit = col + (key.row === 0 ? 0.5 : 0);
   return {
-    leftPercent: (xUnit / totalUnits) * 100,
-    widthPercent: (1 / totalUnits) * 100,
+    leftPercent: (xUnit / totalWidthUnits) * 100,
+    widthPercent: (1 / totalWidthUnits) * 100,
     row: key.row,
   };
 }
@@ -179,6 +215,10 @@ export const WICKI_TOUCH_BOARD_ROWS = WICKI_BOARD_ROWS - 2;
 export const WICKI_TOUCH_BOARD_COLS = WICKI_BOARD_COLS - 2;
 export const WICKI_TOUCH_BOARD_WIDTH_UNITS = WICKI_TOUCH_BOARD_COLS + 0.5;
 
+export const WICKI_MOBILE_BOARD_ROWS = 6;
+export const WICKI_MOBILE_BOARD_COLS = 4;
+export const WICKI_MOBILE_BOARD_WIDTH_UNITS = WICKI_MOBILE_BOARD_COLS + 0.5;
+
 export function generateWickiBoardKeys(
   baseMidi: number,
   rows = WICKI_BOARD_ROWS,
@@ -228,3 +268,4 @@ export const WICKI_LEFT_KEYS = generateWickiBoardKeys(27); // D#1 base
 export const WICKI_RIGHT_KEYS = generateWickiBoardKeys(51); // D#3 base
 export const WICKI_TOUCH_LEFT_KEYS = generateWickiBoardKeys(39, WICKI_BOARD_ROWS, WICKI_BOARD_COLS, true);
 export const WICKI_TOUCH_RIGHT_KEYS = generateWickiBoardKeys(39, WICKI_BOARD_ROWS, WICKI_BOARD_COLS, true);
+export const WICKI_MOBILE_KEYS = generateWickiBoardKeys(39, WICKI_BOARD_ROWS, WICKI_BOARD_COLS, true);

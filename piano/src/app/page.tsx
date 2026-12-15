@@ -36,6 +36,7 @@ export default function Home() {
   const [zenMode, setZenMode] = useState(false);
   const [fadeJankoMode, setFadeJankoMode] = useState(false);
   const [touchscreenMode, setTouchscreenMode] = useState(false);
+  const [mobileMode, setMobileMode] = useState(false);
   const [hideMidiBar, setHideMidiBar] = useState(false);
   const [leftNoteColor, setLeftNoteColor] = useState('#ffffff');
   const [rightNoteColor, setRightNoteColor] = useState('#ffffff');
@@ -54,6 +55,10 @@ export default function Home() {
     const savedFadeJanko = window.localStorage.getItem('piano:fadeJankoMode');
     if (savedFadeJanko !== null) {
       setFadeJankoMode(savedFadeJanko === 'true');
+    }
+    const savedMobileMode = window.localStorage.getItem('piano:mobileMode');
+    if (savedMobileMode !== null) {
+      setMobileMode(savedMobileMode === 'true');
     }
     const savedHideMidiBar = window.localStorage.getItem('piano:hideMidiBar');
     if (savedHideMidiBar !== null) {
@@ -228,6 +233,14 @@ export default function Home() {
     });
   }, []);
 
+  const handleToggleMobileMode = useCallback(() => {
+    setMobileMode((prev) => {
+      const next = !prev;
+      window.localStorage.setItem('piano:mobileMode', String(next));
+      return next;
+    });
+  }, []);
+
   const handleToggleHideMidiBar = useCallback(() => {
     setHideMidiBar((prev) => {
       const next = !prev;
@@ -259,6 +272,22 @@ export default function Home() {
     setRightSustain(true);
     audioEngine.setSustainPedal(true, 'right');
   }, [requestFullscreen]);
+
+  useEffect(() => {
+    if (!touchscreenMode) return;
+    const handleFullscreenChange = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      if (!doc.fullscreenElement && !doc.webkitFullscreenElement) {
+        setTouchscreenMode(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
+    };
+  }, [touchscreenMode]);
 
   const handleLeftNoteColorChange = useCallback((color: string) => {
     setLeftNoteColor(color);
@@ -462,7 +491,7 @@ export default function Home() {
           void handleLoadMidiFile(file);
         }
       }}
-      className="relative w-screen h-screen overflow-hidden bg-[#050507] flex flex-col select-none"
+      className="relative w-full h-dvh pb-[env(safe-area-inset-bottom)] overflow-hidden bg-[#050507] flex flex-col select-none"
     >
       {/* Custom Background */}
       {backgroundImage && (
@@ -492,6 +521,7 @@ export default function Home() {
           zenMode={zenMode}
           fadeJankoMode={fadeJankoMode}
           touchscreenMode={touchscreenMode}
+          mobileMode={mobileMode}
           hideMidiBar={hideMidiBar}
           leftNoteColor={leftNoteColor}
           rightNoteColor={rightNoteColor}
@@ -514,6 +544,7 @@ export default function Home() {
           onEnableZenMode={handleEnableZenMode}
           onToggleFadeJankoMode={handleToggleFadeJankoMode}
           onEnableTouchscreenMode={handleEnableTouchscreenMode}
+          onToggleMobileMode={handleToggleMobileMode}
           onToggleHideMidiBar={handleToggleHideMidiBar}
           onLeftNoteColorChange={handleLeftNoteColorChange}
           onRightNoteColorChange={handleRightNoteColorChange}
@@ -529,9 +560,10 @@ export default function Home() {
       {/* Falling / Rising Note Canvas & Side Wicki Boards */}
       {!zenMode && (
         <div className="relative flex-1 w-full overflow-hidden z-10">
-          {!touchscreenMode && (
+          {!touchscreenMode && !mobileMode && (
             <SynthesiaCanvas
               isPlaying={isPlaying}
+              mobileMode={mobileMode}
               jankoTranspose={jankoTranspose}
               leftNoteColor={leftNoteColor}
               rightNoteColor={rightNoteColor}
@@ -540,50 +572,70 @@ export default function Home() {
             />
           )}
 
-          <div
-            className={
-              touchscreenMode
-                ? 'w-full h-full flex items-center justify-between px-2'
-                : ''
-            }
-          >
-            <div className={touchscreenMode ? 'z-20' : 'absolute bottom-2 left-2 z-20'}>
-              <WickiBoard
-                side="left"
-                fadeJankoMode={fadeJankoMode}
-                leftNoteColor={leftNoteColor}
-                rightNoteColor={rightNoteColor}
-                boardColor={leftNoteColor}
-                buttonIcon={buttonIcon}
-                midiInputTranspose={midiInputTranspose}
-                maximized={touchscreenMode}
-                onNoteOn={handleNoteOn}
-                onNoteOff={handleNoteOff}
-              />
-            </div>
-
-            <div className={touchscreenMode ? 'z-20' : 'absolute bottom-2 right-2 z-20'}>
+          {mobileMode && !touchscreenMode ? (
+            <div
+              className="absolute inset-x-2 top-14 bottom-2 z-20 flex items-end justify-center pointer-events-none"
+              style={{ containerType: 'size' }}
+            >
               <WickiBoard
                 side="right"
+                mobileMode
                 fadeJankoMode={fadeJankoMode}
                 leftNoteColor={leftNoteColor}
                 rightNoteColor={rightNoteColor}
                 boardColor={rightNoteColor}
                 buttonIcon={buttonIcon}
                 midiInputTranspose={midiInputTranspose}
-                maximized={touchscreenMode}
                 onNoteOn={handleNoteOn}
                 onNoteOff={handleNoteOff}
               />
             </div>
-          </div>
+          ) : (
+            <div
+              className={
+                touchscreenMode
+                  ? 'w-full h-full flex items-center justify-between px-2'
+                  : ''
+              }
+            >
+              <div className={touchscreenMode ? 'z-20' : 'absolute bottom-2 left-2 z-20'}>
+                <WickiBoard
+                  side="left"
+                  fadeJankoMode={fadeJankoMode}
+                  leftNoteColor={leftNoteColor}
+                  rightNoteColor={rightNoteColor}
+                  boardColor={leftNoteColor}
+                  buttonIcon={buttonIcon}
+                  midiInputTranspose={midiInputTranspose}
+                  maximized={touchscreenMode}
+                  onNoteOn={handleNoteOn}
+                  onNoteOff={handleNoteOff}
+                />
+              </div>
+
+              <div className={touchscreenMode ? 'z-20' : 'absolute bottom-2 right-2 z-20'}>
+                <WickiBoard
+                  side="right"
+                  fadeJankoMode={fadeJankoMode}
+                  leftNoteColor={leftNoteColor}
+                  rightNoteColor={rightNoteColor}
+                  boardColor={rightNoteColor}
+                  buttonIcon={buttonIcon}
+                  midiInputTranspose={midiInputTranspose}
+                  maximized={touchscreenMode}
+                  onNoteOn={handleNoteOn}
+                  onNoteOff={handleNoteOff}
+                />
+              </div>
+            </div>
+          )}
         </div>
       )}
 
       {/* Jankó Piano */}
       {!touchscreenMode && !zenMode && (
         <PianoKeyboard
-          fadeJankoMode={fadeJankoMode}
+          mobileMode={mobileMode}
           leftNoteColor={leftNoteColor}
           rightNoteColor={rightNoteColor}
           jankoBoardColor={jankoBoardColor}

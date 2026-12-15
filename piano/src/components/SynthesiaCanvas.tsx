@@ -6,11 +6,9 @@ import { midiManager, ParsedMidiNote } from '@/lib/midiEngine';
 import {
   getKeyX,
   getKeyWidth,
+  getJankoRangeBounds,
   isBlackMidi,
-  MIN_MIDI,
-  MAX_MIDI,
-  TRIMMED_MIN_MIDI,
-  TRIMMED_MAX_MIDI,
+  type JankoRange,
 } from '@/lib/pianoGeometry';
 
 const TARGET_FPS = 72;
@@ -29,6 +27,7 @@ interface LivePlayedNote {
 interface SynthesiaCanvasProps {
   isPlaying: boolean;
   trimOuterOctaves?: boolean;
+  mobileMode?: boolean;
   jankoTranspose?: number;
   leftNoteColor?: string;
   rightNoteColor?: string;
@@ -45,6 +44,7 @@ function parseHexColor(hex: string): number {
 export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
   isPlaying,
   trimOuterOctaves = true,
+  mobileMode = false,
   jankoTranspose = 0,
   leftNoteColor = '#ffffff',
   rightNoteColor = '#ffffff',
@@ -63,6 +63,9 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
 
   const trimOuterOctavesRef = useRef(trimOuterOctaves);
   trimOuterOctavesRef.current = trimOuterOctaves;
+
+  const mobileModeRef = useRef(mobileMode);
+  mobileModeRef.current = mobileMode;
 
   const jankoTransposeRef = useRef(jankoTranspose);
   jankoTransposeRef.current = jankoTranspose;
@@ -106,9 +109,8 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
     const playbackTime = midiManager.getPlaybackTime();
     const transpose = midiManager.getSongTranspose();
     const boardTranspose = jankoTransposeRef.current;
-    const trim = trimOuterOctavesRef.current;
-    const minMidi = trim ? TRIMMED_MIN_MIDI : MIN_MIDI;
-    const maxMidi = trim ? TRIMMED_MAX_MIDI : MAX_MIDI;
+    const rangeMode: JankoRange = mobileModeRef.current ? 'mobile' : trimOuterOctavesRef.current;
+    const { minMidi, maxMidi } = getJankoRangeBounds(rangeMode);
 
     const drawNoteBlock = (
       boardMidi: number,
@@ -118,8 +120,8 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
       side: 'left' | 'right',
       colorOverride?: number
     ) => {
-      const keyX = getKeyX(boardMidi, width, trim);
-      const cellW = getKeyWidth(boardMidi, width, trim);
+      const keyX = getKeyX(boardMidi, width, rangeMode);
+      const cellW = getKeyWidth(boardMidi, width, rangeMode);
       const color = colorOverride ?? (side === 'right' ? rightColorRef.current : leftColorRef.current);
       const inset = 2;
       const strokeW = 2.5;
@@ -429,7 +431,7 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
     } else {
       requestStaticRender();
     }
-  }, [isPlaying, trimOuterOctaves, jankoTranspose, leftNoteColor, rightNoteColor, jankoBoardColor, wakeLoop, requestStaticRender]);
+  }, [isPlaying, trimOuterOctaves, mobileMode, jankoTranspose, leftNoteColor, rightNoteColor, jankoBoardColor, wakeLoop, requestStaticRender]);
 
   useEffect(() => {
     const unsubTime = midiManager.onTimeUpdate(() => {

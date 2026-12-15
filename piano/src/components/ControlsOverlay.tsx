@@ -45,6 +45,7 @@ interface ControlsOverlayProps {
   zenMode: boolean;
   fadeJankoMode: boolean;
   touchscreenMode: boolean;
+  mobileMode: boolean;
   hideMidiBar: boolean;
   leftNoteColor: string;
   rightNoteColor: string;
@@ -67,6 +68,7 @@ interface ControlsOverlayProps {
   onEnableZenMode: () => void;
   onToggleFadeJankoMode: () => void;
   onEnableTouchscreenMode: () => void;
+  onToggleMobileMode: () => void;
   onToggleHideMidiBar: () => void;
   onLeftNoteColorChange: (color: string) => void;
   onRightNoteColorChange: (color: string) => void;
@@ -173,6 +175,7 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
   zenMode,
   fadeJankoMode,
   touchscreenMode,
+  mobileMode,
   hideMidiBar,
   leftNoteColor,
   rightNoteColor,
@@ -195,6 +198,7 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
   onEnableZenMode,
   onToggleFadeJankoMode,
   onEnableTouchscreenMode,
+  onToggleMobileMode,
   onToggleHideMidiBar,
   onLeftNoteColorChange,
   onRightNoteColorChange,
@@ -440,6 +444,11 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
                       label="Touchscreen Mode"
                       checked={touchscreenMode}
                       onToggle={onEnableTouchscreenMode}
+                    />
+                    <ToggleRow
+                      label="Mobile Mode"
+                      checked={mobileMode}
+                      onToggle={onToggleMobileMode}
                     />
                   </>
                 )}
