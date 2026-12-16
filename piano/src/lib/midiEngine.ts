@@ -111,7 +111,8 @@ class MidiManager {
       const transposedMidi = data1 + this.midiInputTranspose;
       if (transposedMidi >= MIN_MIDI && transposedMidi <= MAX_MIDI) {
         this.activeMidiInputNotes.set(noteKey, { midi: transposedMidi, side, inputId });
-        this.triggerLiveNoteOn(transposedMidi, data2 / 127, inputId, side);
+        const boostedVelocity = Math.min(1, Math.pow(data2 / 127, 0.6));
+        this.triggerLiveNoteOn(transposedMidi, boostedVelocity, inputId, side);
       }
     } else if (status === 0x80 || (status === 0x90 && data2 === 0)) {
       const active = this.activeMidiInputNotes.get(noteKey);

@@ -54,7 +54,9 @@ interface ControlsOverlayProps {
   midiTranspose: number;
   midiInputTranspose: number;
   sustainTime: number;
-  reverbWet: number;
+  lowPassIntensity: number;
+  reverbIntensity: number;
+  echoIntensity: number;
   onMidiFileSelected: (file: File) => void;
   onTogglePlay: () => void;
   onSeek: (time: number) => void;
@@ -77,7 +79,9 @@ interface ControlsOverlayProps {
   onMidiTransposeChange: (semitones: number) => void;
   onMidiInputTransposeChange: (semitones: number) => void;
   onSustainTimeChange: (seconds: number) => void;
-  onReverbWetChange: (wet: number) => void;
+  onLowPassIntensityChange: (intensity: number) => void;
+  onReverbIntensityChange: (intensity: number) => void;
+  onEchoIntensityChange: (intensity: number) => void;
 }
 
 interface ToggleRowProps {
@@ -184,7 +188,9 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
   midiTranspose,
   midiInputTranspose,
   sustainTime,
-  reverbWet,
+  lowPassIntensity,
+  reverbIntensity,
+  echoIntensity,
   onMidiFileSelected,
   onTogglePlay,
   onSeek,
@@ -207,7 +213,9 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
   onMidiTransposeChange,
   onMidiInputTransposeChange,
   onSustainTimeChange,
-  onReverbWetChange,
+  onLowPassIntensityChange,
+  onReverbIntensityChange,
+  onEchoIntensityChange,
 }) => {
   const midiInputRef = useRef<HTMLInputElement>(null);
   const bgInputRef = useRef<HTMLInputElement>(null);
@@ -455,13 +463,50 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
 
                 {activeGroup === 'audio' && (
                   <>
+                    {[
+                      {
+                        label: 'Reverb',
+                        value: reverbIntensity,
+                        onChange: onReverbIntensityChange,
+                      },
+                      {
+                        label: 'Echo',
+                        value: echoIntensity,
+                        onChange: onEchoIntensityChange,
+                      },
+                      {
+                        label: 'Low-Pass Filter',
+                        value: lowPassIntensity,
+                        onChange: onLowPassIntensityChange,
+                      },
+                    ].map(({ label, value, onChange }) => (
+                      <div key={label} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                        <span className="text-xs font-medium text-white">{label}</span>
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            value={value}
+                            onChange={(e) => onChange(Number.parseFloat(e.target.value))}
+                            aria-label={label}
+                            title={`${label}: ${Math.round(value * 100)}%`}
+                            className="w-28 cursor-pointer"
+                          />
+                          <span className="w-9 text-right text-xs font-mono text-zinc-300 tabular-nums">
+                            {Math.round(value * 100)}%
+                          </span>
+                        </div>
+                      </div>
+                    ))}
                     <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
                       <span className="text-xs font-medium text-white">Sustain Timer</span>
                       <div className="flex items-center gap-2.5 shrink-0">
                         <input
                           type="range"
                           min={0.1}
-                          max={5}
+                          max={10}
                           step={0.1}
                           value={sustainTime}
                           onChange={(e) => onSustainTimeChange(Number.parseFloat(e.target.value))}
@@ -471,25 +516,6 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
                         />
                         <span className="w-9 text-right text-xs font-mono text-zinc-300 tabular-nums">
                           {sustainTime.toFixed(1)}s
-                        </span>
-                      </div>
-                    </div>
-                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
-                      <span className="text-xs font-medium text-white">Reverb</span>
-                      <div className="flex items-center gap-2.5 shrink-0">
-                        <input
-                          type="range"
-                          min={0}
-                          max={1}
-                          step={0.01}
-                          value={reverbWet}
-                          onChange={(e) => onReverbWetChange(Number.parseFloat(e.target.value))}
-                          aria-label="Reverb"
-                          title={`Reverb: ${Math.round(reverbWet * 100)}%`}
-                          className="w-28 cursor-pointer"
-                        />
-                        <span className="w-9 text-right text-xs font-mono text-zinc-300 tabular-nums">
-                          {Math.round(reverbWet * 100)}%
                         </span>
                       </div>
                     </div>

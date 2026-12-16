@@ -2,7 +2,7 @@
  * Lightweight Audio Engine powered by Tone.js
  *
  * - Salamander Grand Piano (Tone.Sampler)
- * - Configurable Reverb (default 50% wet) & Low-Pass Filter (2000 Hz)
+ * - Configurable High-Shelf Filter, Parallel Reverb & Swelling Echo Tail
  * - Sustain pedal handling
  */
 
@@ -49,12 +49,20 @@ export type AudioSide = NoteSide | 'song';
 
 class AudioEngine {
   private sampler: Tone.Sampler | null = null;
-  private reverb: Tone.Reverb | null = null;
+  private masterLimiter: Tone.Limiter | null = null;
   private lowPassFilter: Tone.Filter | null = null;
+  private reverb: Tone.Reverb | null = null;
+  private reverbGain: Tone.Gain | null = null;
+  private echo: Tone.PingPongDelay | null = null;
+  private echoFilter: Tone.Filter | null = null;
+  private echoReverb: Tone.Reverb | null = null;
+  private echoGain: Tone.Gain | null = null;
 
   private isInitialized = false;
   private isSamplerLoaded = false;
-  private reverbWet = 0.5;
+  private lowPassIntensity = 0.6;
+  private reverbIntensity = 0.35;
+  private echoIntensity = 0.2;
   private sustainTime = 1.2;
   private sustainState: Record<AudioSide, boolean> = {
     left: false,
@@ -80,12 +88,41 @@ class AudioEngine {
     if (this.isInitialized || typeof window === 'undefined') return;
     this.isInitialized = true;
 
-    this.reverb = new Tone.Reverb({ decay: 2.5, wet: this.reverbWet }).toDestination();
-    this.lowPassFilter = new Tone.Filter({
+    this.masterLimiter = new Tone.Limiter(-1).toDestination();
+
+    // Parallel reverb send so the dry signal never loses volume as reverb increases
+    this.reverbGain = new Tone.Gain(this.reverbIntensity * 0.55).connect(this.masterLimiter);
+    this.reverb = new Tone.Reverb({
+      decay: 3.4,
+      preDelay: 0.02,
+      wet: 1,
+    }).connect(this.reverbGain);
+
+    // Parallel repeating echo whose taps are softened and smeared into smooth swell-and-fade tails
+    this.echoGain = new Tone.Gain(this.echoIntensity * 0.55).connect(this.masterLimiter);
+    this.echoReverb = new Tone.Reverb({
+      decay: 2.0,
+      preDelay: 0.04,
+      wet: 0.85,
+    }).connect(this.echoGain);
+    this.echoFilter = new Tone.Filter({
       type: 'lowpass',
-      frequency: 2000,
-      rolloff: -12,
-    }).connect(this.reverb);
+      frequency: 1800,
+    }).connect(this.echoReverb);
+    this.echo = new Tone.PingPongDelay({
+      delayTime: 0.35,
+      feedback: 0.35 + this.echoIntensity * 0.35,
+      wet: 1,
+    }).connect(this.echoFilter);
+
+    this.lowPassFilter = new Tone.Filter({
+      type: 'highshelf',
+      frequency: 1600,
+      gain: -18 * this.lowPassIntensity,
+    });
+    this.lowPassFilter.connect(this.masterLimiter);
+    this.lowPassFilter.connect(this.reverb);
+    this.lowPassFilter.connect(this.echo);
 
     this.sampler = new Tone.Sampler({
       urls: SAMPLE_MAP,
@@ -138,9 +175,17 @@ class AudioEngine {
     );
   }
 
+  private getReleaseTimeForMidi(midi: number): number {
+    // Scale release gently from 1.3x at A0 (MIDI 21) down to 0.55x at C8 (MIDI 108)
+    const t = Math.max(0, Math.min(1, (midi - 21) / (108 - 21)));
+    const scale = 1.3 - t * 0.75;
+    return Math.max(0.05, this.sustainTime * scale);
+  }
+
   private triggerReleaseAudio(midi: number) {
     const noteName = this.getNoteName(midi);
     if (this.isSamplerLoaded && this.sampler) {
+      this.sampler.release = this.getReleaseTimeForMidi(midi);
       this.sampler.triggerRelease(noteName, Tone.now());
     }
   }
@@ -206,20 +251,8 @@ class AudioEngine {
     }
   }
 
-  public setReverbWet(wet: number) {
-    const clamped = Math.max(0, Math.min(1, wet));
-    this.reverbWet = clamped;
-    if (this.reverb) {
-      this.reverb.wet.value = clamped;
-    }
-  }
-
-  public getReverbWet(): number {
-    return this.reverbWet;
-  }
-
   public setSustainTime(seconds: number) {
-    const clamped = Math.max(0.1, Math.min(5.0, seconds));
+    const clamped = Math.max(0.1, Math.min(10.0, seconds));
     this.sustainTime = clamped;
     if (this.sampler) {
       this.sampler.release = clamped;
@@ -228,6 +261,45 @@ class AudioEngine {
 
   public getSustainTime(): number {
     return this.sustainTime;
+  }
+
+  public setLowPassIntensity(intensity: number) {
+    const clamped = Math.max(0, Math.min(1, intensity));
+    this.lowPassIntensity = clamped;
+    if (this.lowPassFilter) {
+      this.lowPassFilter.gain.value = -18 * clamped;
+    }
+  }
+
+  public getLowPassIntensity(): number {
+    return this.lowPassIntensity;
+  }
+
+  public setReverbIntensity(intensity: number) {
+    const clamped = Math.max(0, Math.min(1, intensity));
+    this.reverbIntensity = clamped;
+    if (this.reverbGain) {
+      this.reverbGain.gain.value = clamped * 0.55;
+    }
+  }
+
+  public getReverbIntensity(): number {
+    return this.reverbIntensity;
+  }
+
+  public setEchoIntensity(intensity: number) {
+    const clamped = Math.max(0, Math.min(1, intensity));
+    this.echoIntensity = clamped;
+    if (this.echoGain) {
+      this.echoGain.gain.value = clamped * 0.55;
+    }
+    if (this.echo) {
+      this.echo.feedback.value = 0.35 + clamped * 0.35;
+    }
+  }
+
+  public getEchoIntensity(): number {
+    return this.echoIntensity;
   }
 
   public releaseAll() {

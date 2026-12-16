@@ -45,13 +45,27 @@ export default function Home() {
   const [midiTranspose, setMidiTranspose] = useState(0);
   const [midiInputTranspose, setMidiInputTranspose] = useState(0);
   const [sustainTime, setSustainTime] = useState(1.2);
-  const [reverbWet, setReverbWet] = useState(0.5);
+  const [lowPassIntensity, setLowPassIntensity] = useState(0.6);
+  const [reverbIntensity, setReverbIntensity] = useState(0.35);
+  const [echoIntensity, setEchoIntensity] = useState(0.2);
 
   const pressedKeysRef = useRef<Map<string, { midi: number; side: 'left' | 'right' }>>(new Map());
   const leftSustainKeyHeldRef = useRef(false);
   const rightSustainKeyHeldRef = useRef(false);
 
   useEffect(() => {
+    const savedLeftSustain = window.localStorage.getItem('piano:leftSustain');
+    if (savedLeftSustain !== null) {
+      const active = savedLeftSustain === 'true';
+      setLeftSustain(active);
+      audioEngine.setSustainPedal(active, 'left');
+    }
+    const savedRightSustain = window.localStorage.getItem('piano:rightSustain');
+    if (savedRightSustain !== null) {
+      const active = savedRightSustain === 'true';
+      setRightSustain(active);
+      audioEngine.setSustainPedal(active, 'right');
+    }
     const savedFadeJanko = window.localStorage.getItem('piano:fadeJankoMode');
     if (savedFadeJanko !== null) {
       setFadeJankoMode(savedFadeJanko === 'true');
@@ -105,18 +119,43 @@ export default function Home() {
     if (savedSustainTime !== null) {
       const parsed = Number.parseFloat(savedSustainTime);
       if (!Number.isNaN(parsed)) {
-        const clamped = Math.max(0.1, Math.min(5.0, parsed));
+        const clamped = Math.max(0.1, Math.min(10.0, parsed));
         setSustainTime(clamped);
         audioEngine.setSustainTime(clamped);
       }
     }
-    const savedReverbWet = window.localStorage.getItem('piano:reverbWet');
-    if (savedReverbWet !== null) {
-      const parsed = Number.parseFloat(savedReverbWet);
+    const savedLowPassIntensity = window.localStorage.getItem('piano:lowPassIntensity');
+    if (savedLowPassIntensity !== null) {
+      const parsed = Number.parseFloat(savedLowPassIntensity);
       if (!Number.isNaN(parsed)) {
         const clamped = Math.max(0, Math.min(1, parsed));
-        setReverbWet(clamped);
-        audioEngine.setReverbWet(clamped);
+        setLowPassIntensity(clamped);
+        audioEngine.setLowPassIntensity(clamped);
+      }
+    } else {
+      const savedLowPass = window.localStorage.getItem('piano:lowPassEnabled');
+      if (savedLowPass !== null) {
+        const migrated = savedLowPass === 'true' ? 0.6 : 0;
+        setLowPassIntensity(migrated);
+        audioEngine.setLowPassIntensity(migrated);
+      }
+    }
+    const savedReverbIntensity = window.localStorage.getItem('piano:reverbIntensity');
+    if (savedReverbIntensity !== null) {
+      const parsed = Number.parseFloat(savedReverbIntensity);
+      if (!Number.isNaN(parsed)) {
+        const clamped = Math.max(0, Math.min(1, parsed));
+        setReverbIntensity(clamped);
+        audioEngine.setReverbIntensity(clamped);
+      }
+    }
+    const savedEchoIntensity = window.localStorage.getItem('piano:echoIntensity');
+    if (savedEchoIntensity !== null) {
+      const parsed = Number.parseFloat(savedEchoIntensity);
+      if (!Number.isNaN(parsed)) {
+        const clamped = Math.max(0, Math.min(1, parsed));
+        setEchoIntensity(clamped);
+        audioEngine.setEchoIntensity(clamped);
       }
     }
     audioEngine.preload();
@@ -131,9 +170,15 @@ export default function Home() {
 
     const unsubPlay = midiManager.onPlaybackStateChange(setIsPlaying);
     const unsubSustain = midiManager.onSustainChange((active, side) => {
-      if (side === 'left') setLeftSustain(active);
-      else if (side === 'right') setRightSustain(active);
-      else if (side === 'song') setSongSustain(active);
+      if (side === 'left') {
+        setLeftSustain(active);
+        window.localStorage.setItem('piano:leftSustain', String(active));
+      } else if (side === 'right') {
+        setRightSustain(active);
+        window.localStorage.setItem('piano:rightSustain', String(active));
+      } else if (side === 'song') {
+        setSongSustain(active);
+      }
     });
 
     return () => {
@@ -179,6 +224,7 @@ export default function Home() {
     setLeftSustain((prev) => {
       const next = !prev;
       audioEngine.setSustainPedal(next, 'left');
+      window.localStorage.setItem('piano:leftSustain', String(next));
       return next;
     });
   }, []);
@@ -187,6 +233,7 @@ export default function Home() {
     setRightSustain((prev) => {
       const next = !prev;
       audioEngine.setSustainPedal(next, 'right');
+      window.localStorage.setItem('piano:rightSustain', String(next));
       return next;
     });
   }, []);
@@ -269,8 +316,10 @@ export default function Home() {
     window.localStorage.setItem('piano:fadeJankoMode', 'false');
     setLeftSustain(true);
     audioEngine.setSustainPedal(true, 'left');
+    window.localStorage.setItem('piano:leftSustain', 'true');
     setRightSustain(true);
     audioEngine.setSustainPedal(true, 'right');
+    window.localStorage.setItem('piano:rightSustain', 'true');
   }, [requestFullscreen]);
 
   useEffect(() => {
@@ -329,17 +378,31 @@ export default function Home() {
   }, []);
 
   const handleSustainTimeChange = useCallback((seconds: number) => {
-    const clamped = Math.max(0.1, Math.min(5.0, seconds));
+    const clamped = Math.max(0.1, Math.min(10.0, seconds));
     setSustainTime(clamped);
     audioEngine.setSustainTime(clamped);
     window.localStorage.setItem('piano:sustainTime', String(clamped));
   }, []);
 
-  const handleReverbWetChange = useCallback((wet: number) => {
-    const clamped = Math.max(0, Math.min(1, wet));
-    setReverbWet(clamped);
-    audioEngine.setReverbWet(clamped);
-    window.localStorage.setItem('piano:reverbWet', String(clamped));
+  const handleLowPassIntensityChange = useCallback((intensity: number) => {
+    const clamped = Math.max(0, Math.min(1, intensity));
+    setLowPassIntensity(clamped);
+    audioEngine.setLowPassIntensity(clamped);
+    window.localStorage.setItem('piano:lowPassIntensity', String(clamped));
+  }, []);
+
+  const handleReverbIntensityChange = useCallback((intensity: number) => {
+    const clamped = Math.max(0, Math.min(1, intensity));
+    setReverbIntensity(clamped);
+    audioEngine.setReverbIntensity(clamped);
+    window.localStorage.setItem('piano:reverbIntensity', String(clamped));
+  }, []);
+
+  const handleEchoIntensityChange = useCallback((intensity: number) => {
+    const clamped = Math.max(0, Math.min(1, intensity));
+    setEchoIntensity(clamped);
+    audioEngine.setEchoIntensity(clamped);
+    window.localStorage.setItem('piano:echoIntensity', String(clamped));
   }, []);
 
   // QWERTY Keyboard, 1 / Backslash Sustain & Transport Hotkeys
@@ -413,7 +476,7 @@ export default function Home() {
           const midi = baseMidi + midiManager.getMidiInputTranspose();
           const side = QWERTY_TO_SIDE[e.code] ?? 'left';
           pressedKeysRef.current.set(e.code, { midi, side });
-          midiManager.triggerLiveNoteOn(midi, 0.85, `kbd:${e.code}`, side);
+          midiManager.triggerLiveNoteOn(midi, 1.0, `kbd:${e.code}`, side);
         }
       }
     };
@@ -530,7 +593,9 @@ export default function Home() {
           midiTranspose={midiTranspose}
           midiInputTranspose={midiInputTranspose}
           sustainTime={sustainTime}
-          reverbWet={reverbWet}
+          lowPassIntensity={lowPassIntensity}
+          reverbIntensity={reverbIntensity}
+          echoIntensity={echoIntensity}
           onMidiFileSelected={handleLoadMidiFile}
           onTogglePlay={handleTogglePlay}
           onSeek={handleSeek}
@@ -553,7 +618,9 @@ export default function Home() {
           onMidiTransposeChange={handleMidiTransposeChange}
           onMidiInputTransposeChange={handleMidiInputTransposeChange}
           onSustainTimeChange={handleSustainTimeChange}
-          onReverbWetChange={handleReverbWetChange}
+          onLowPassIntensityChange={handleLowPassIntensityChange}
+          onReverbIntensityChange={handleReverbIntensityChange}
+          onEchoIntensityChange={handleEchoIntensityChange}
         />
       )}
 
