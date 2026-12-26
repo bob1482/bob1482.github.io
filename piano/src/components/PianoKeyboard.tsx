@@ -7,7 +7,9 @@ import {
   getJankoRangeBounds,
   getKeyLayoutPercent,
   isBlackMidi,
+  isLightColor,
   getMidiNoteName,
+  getJankoKeyboardLabel,
   type JankoRange,
 } from '@/lib/pianoGeometry';
 import { midiManager } from '@/lib/midiEngine';
@@ -17,30 +19,30 @@ interface PianoKeyboardProps {
   trimOuterOctaves?: boolean;
   mobileMode?: boolean;
   fadeJankoMode?: boolean;
+  showKeyLabels?: boolean;
   leftNoteColor?: string;
   rightNoteColor?: string;
-  jankoBoardColor?: string;
-  jankoButtonIcon?: string;
   jankoTranspose?: number;
-  onNoteOn: (midi: number, velocity?: number, inputId?: string) => void;
-  onNoteOff: (midi: number, inputId?: string) => void;
+  midiInputTranspose?: number;
+  onNoteOn: (midi: number, velocity?: number, inputId?: string, side?: 'left' | 'right') => void;
+  onNoteOff: (midi: number, inputId?: string, side?: 'left' | 'right') => void;
 }
 
 export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
   trimOuterOctaves = true,
   mobileMode = false,
   fadeJankoMode = false,
+  showKeyLabels = true,
   leftNoteColor = '#ffffff',
   rightNoteColor = '#ffffff',
-  jankoBoardColor = '#ffffff',
-  jankoButtonIcon = '',
   jankoTranspose = 0,
+  midiInputTranspose = 0,
   onNoteOn,
   onNoteOff,
 }) => {
-  const keyElementsRef = useRef<Map<number, Set<HTMLDivElement>>>(new Map());
-  const activeInputsPerMidiRef = useRef<Map<number, Set<string>>>(new Map());
-  const activePointersRef = useRef<Map<number, number>>(new Map());
+  const keyElementsRef = useRef<Map<string, Set<HTMLDivElement>>>(new Map());
+  const activeInputsPerMidiRef = useRef<Map<string, Set<string>>>(new Map());
+  const activePointersRef = useRef<Map<number, { midi: number; side: 'left' | 'right' } | null>>(new Map());
   const isMouseDownRef = useRef(false);
   const fadeJankoModeRef = useRef(fadeJankoMode);
   fadeJankoModeRef.current = fadeJankoMode;
@@ -48,51 +50,48 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
   leftColorRef.current = leftNoteColor;
   const rightColorRef = useRef(rightNoteColor);
   rightColorRef.current = rightNoteColor;
-  const boardColorRef = useRef(jankoBoardColor);
-  boardColorRef.current = jankoBoardColor;
-  const buttonIconRef = useRef(jankoButtonIcon);
-  buttonIconRef.current = jankoButtonIcon;
   const jankoTransposeRef = useRef(jankoTranspose);
   jankoTransposeRef.current = jankoTranspose;
 
   const applyInactiveStyle = useCallback((el: HTMLDivElement, isBlack: boolean, boardColor: string) => {
-    if (buttonIconRef.current) {
-      el.style.backgroundColor = '';
-      el.style.borderColor = 'transparent';
-      return;
-    }
     el.style.backgroundColor = isBlack ? '' : boardColor;
     el.style.borderColor = boardColor;
   }, []);
 
   const resetAllKeys = useCallback(() => {
     activeInputsPerMidiRef.current.clear();
-    keyElementsRef.current.forEach((elements, midi) => {
+    keyElementsRef.current.forEach((elements, key) => {
+      const [layerSide, midiStr] = key.split(':');
+      const midi = parseInt(midiStr, 10);
       if (!PIANO_KEYS_BY_MIDI[midi]) return;
       const isBlack = isBlackMidi(midi + jankoTransposeRef.current);
+      const layerColor = layerSide === 'right' ? rightColorRef.current : leftColorRef.current;
       elements.forEach((el) => {
         el.style.transition = '';
         el.style.opacity = fadeJankoModeRef.current ? '0' : '';
-        applyInactiveStyle(el, isBlack, boardColorRef.current);
+        applyInactiveStyle(el, isBlack, layerColor);
         el.removeAttribute('data-active');
       });
     });
   }, [applyInactiveStyle]);
 
   useEffect(() => {
-    keyElementsRef.current.forEach((elements, midi) => {
-      if (activeInputsPerMidiRef.current.has(midi)) return;
+    keyElementsRef.current.forEach((elements, key) => {
+      if (activeInputsPerMidiRef.current.has(key)) return;
+      const [layerSide, midiStr] = key.split(':');
+      const midi = parseInt(midiStr, 10);
       const hasKey = Boolean(PIANO_KEYS_BY_MIDI[midi]);
       const isBlack = isBlackMidi(midi + jankoTranspose);
+      const layerColor = layerSide === 'right' ? rightNoteColor : leftNoteColor;
       elements.forEach((el) => {
         el.style.transition = '';
         el.style.opacity = fadeJankoMode ? '0' : '';
         if (!fadeJankoMode && hasKey) {
-          applyInactiveStyle(el, isBlack, jankoBoardColor);
+          applyInactiveStyle(el, isBlack, layerColor);
         }
       });
     });
-  }, [fadeJankoMode, jankoBoardColor, jankoButtonIcon, jankoTranspose, applyInactiveStyle]);
+  }, [fadeJankoMode, leftNoteColor, rightNoteColor, jankoTranspose, applyInactiveStyle]);
 
   useEffect(() => {
     resetAllKeys();
@@ -107,34 +106,30 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
       side?: NoteSide
     ) => {
       const boardMidi = midi - jankoTransposeRef.current;
-      const elements = keyElementsRef.current.get(boardMidi);
+      const resolvedSide: 'left' | 'right' = side === 'left' || side === 'right' ? side : (midi >= 60 ? 'right' : 'left');
+      const elementKey = `${resolvedSide}:${boardMidi}`;
+      const elements = keyElementsRef.current.get(elementKey);
       if (!elements || elements.size === 0) return;
 
       const keyId = inputId || (isLiveInput ? `live-${Date.now()}-${Math.random()}` : `song-${Date.now()}-${Math.random()}`);
-      let inputs = activeInputsPerMidiRef.current.get(boardMidi);
+      let inputs = activeInputsPerMidiRef.current.get(elementKey);
       if (!inputs) {
         inputs = new Set();
-        activeInputsPerMidiRef.current.set(boardMidi, inputs);
+        activeInputsPerMidiRef.current.set(elementKey, inputs);
       }
       inputs.add(keyId);
 
       const isBlack = isBlackMidi(midi);
-      const resolvedSide = side === 'left' || side === 'right' ? side : (midi >= 60 ? 'right' : 'left');
       const color = resolvedSide === 'right' ? rightColorRef.current : leftColorRef.current;
 
       elements.forEach((el) => {
         if (fadeJankoModeRef.current) {
           el.style.transition = 'none';
-          if (buttonIconRef.current) {
-            el.style.borderColor = 'transparent';
-            el.style.backgroundColor = '';
+          el.style.borderColor = color;
+          if (!isBlack) {
+            el.style.backgroundColor = color;
           } else {
-            el.style.borderColor = color;
-            if (!isBlack) {
-              el.style.backgroundColor = color;
-            } else {
-              el.style.backgroundColor = '';
-            }
+            el.style.backgroundColor = '';
           }
           el.style.opacity = '1';
         } else {
@@ -147,37 +142,47 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
 
     const handleNoteOff = (midi: number, isLiveInput: boolean, inputId?: string) => {
       const boardMidi = midi - jankoTransposeRef.current;
-      const elements = keyElementsRef.current.get(boardMidi);
-      if (!elements || elements.size === 0 || !PIANO_KEYS_BY_MIDI[boardMidi]) return;
+      if (!PIANO_KEYS_BY_MIDI[boardMidi]) return;
 
-      const inputs = activeInputsPerMidiRef.current.get(boardMidi);
-      if (inputs) {
+      for (const layerSide of ['left', 'right'] as const) {
+        const elementKey = `${layerSide}:${boardMidi}`;
+        const elements = keyElementsRef.current.get(elementKey);
+        if (!elements || elements.size === 0) continue;
+
+        const inputs = activeInputsPerMidiRef.current.get(elementKey);
+        if (!inputs) continue;
+
         if (inputId) {
-          if (!inputs.delete(inputId)) return;
+          if (!inputs.delete(inputId)) continue;
         } else {
           const target = Array.from(inputs).find((k) => (isLiveInput ? !k.startsWith('song') : k.startsWith('song')))
             ?? inputs.values().next().value;
-          if (target !== undefined) inputs.delete(target);
+          if (target === undefined) continue;
+          inputs.delete(target);
         }
-        if (inputs.size === 0) {
-          activeInputsPerMidiRef.current.delete(boardMidi);
-        }
-      }
 
-      if (!activeInputsPerMidiRef.current.has(boardMidi)) {
-        const isBlack = isBlackMidi(midi);
-        elements.forEach((el) => {
-          if (fadeJankoModeRef.current) {
-            void el.offsetWidth;
-            el.style.transition = 'opacity 900ms ease-out';
-            el.style.opacity = '0';
-          } else {
-            el.style.transition = '';
-            el.style.opacity = '';
-            applyInactiveStyle(el, isBlack, boardColorRef.current);
-          }
-          el.removeAttribute('data-active');
-        });
+        if (inputs.size === 0) {
+          activeInputsPerMidiRef.current.delete(elementKey);
+        }
+
+        if (!activeInputsPerMidiRef.current.has(elementKey)) {
+          const isBlack = isBlackMidi(midi);
+          const layerColor = layerSide === 'right' ? rightColorRef.current : leftColorRef.current;
+          elements.forEach((el) => {
+            if (fadeJankoModeRef.current) {
+              void el.offsetWidth;
+              el.style.transition = 'opacity 900ms ease-out';
+              el.style.opacity = '0';
+            } else {
+              el.style.transition = '';
+              el.style.opacity = '';
+              applyInactiveStyle(el, isBlack, layerColor);
+            }
+            el.removeAttribute('data-active');
+          });
+        }
+
+        if (!inputId) break;
       }
     };
 
@@ -189,11 +194,14 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
     };
   }, []);
 
-  const getMidiFromPoint = useCallback((clientX: number, clientY: number): number | null => {
+  const getKeyFromPoint = useCallback((clientX: number, clientY: number): { midi: number; side: 'left' | 'right' } | null => {
     const el = document.elementFromPoint(clientX, clientY);
-    const keyEl = el?.closest('[data-midi]');
+    const keyEl = el?.closest('[data-midi][data-side]');
     const midiAttr = keyEl?.getAttribute('data-midi');
-    return midiAttr ? parseInt(midiAttr, 10) : null;
+    const sideAttr = keyEl?.getAttribute('data-side');
+    if (!midiAttr || (sideAttr !== 'left' && sideAttr !== 'right')) return null;
+    const midi = parseInt(midiAttr, 10);
+    return Number.isNaN(midi) ? null : { midi, side: sideAttr };
   }, []);
 
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
@@ -201,15 +209,15 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
     e.preventDefault();
     if (e.pointerType === 'mouse') isMouseDownRef.current = true;
 
-    const boardMidi = getMidiFromPoint(e.clientX, e.clientY);
-    const soundingMidi = boardMidi !== null ? boardMidi + jankoTransposeRef.current : -1;
-    if (soundingMidi >= 0 && soundingMidi <= 127) {
-      activePointersRef.current.set(e.pointerId, soundingMidi);
-      onNoteOn(soundingMidi, 0.85, `pointer:${e.pointerId}`);
+    const hit = getKeyFromPoint(e.clientX, e.clientY);
+    const soundingMidi = hit !== null ? hit.midi + jankoTransposeRef.current : -1;
+    if (hit !== null && soundingMidi >= 0 && soundingMidi <= 127) {
+      activePointersRef.current.set(e.pointerId, { midi: soundingMidi, side: hit.side });
+      onNoteOn(soundingMidi, 0.85, `pointer:${e.pointerId}`, hit.side);
     } else {
-      activePointersRef.current.set(e.pointerId, -1);
+      activePointersRef.current.set(e.pointerId, null);
     }
-  }, [getMidiFromPoint, onNoteOn]);
+  }, [getKeyFromPoint, onNoteOn]);
 
   useEffect(() => {
     const handleGlobalPointerMove = (e: PointerEvent) => {
@@ -217,36 +225,39 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
         if (!(e.pointerType === 'mouse' && (e.buttons & 1) === 1 && isMouseDownRef.current)) return;
       }
 
-      const prevMidi = activePointersRef.current.get(e.pointerId) ?? -1;
-      const nextBoardMidi = getMidiFromPoint(e.clientX, e.clientY);
-      const nextRawMidi = nextBoardMidi !== null ? nextBoardMidi + jankoTransposeRef.current : -1;
-      const nextMidi = nextRawMidi >= 0 && nextRawMidi <= 127 ? nextRawMidi : -1;
+      const prev = activePointersRef.current.get(e.pointerId) ?? null;
+      const hit = getKeyFromPoint(e.clientX, e.clientY);
+      const nextRawMidi = hit !== null ? hit.midi + jankoTransposeRef.current : -1;
+      const next =
+        hit !== null && nextRawMidi >= 0 && nextRawMidi <= 127
+          ? { midi: nextRawMidi, side: hit.side }
+          : null;
 
-      if (nextMidi !== prevMidi) {
+      if (prev?.midi !== next?.midi || prev?.side !== next?.side) {
         const inputId = `pointer:${e.pointerId}`;
-        if (prevMidi !== -1) onNoteOff(prevMidi, inputId);
-        if (nextMidi !== -1) {
-          activePointersRef.current.set(e.pointerId, nextMidi);
-          onNoteOn(nextMidi, 0.85, inputId);
+        if (prev) onNoteOff(prev.midi, inputId, prev.side);
+        if (next) {
+          activePointersRef.current.set(e.pointerId, next);
+          onNoteOn(next.midi, 0.85, inputId, next.side);
         } else {
-          activePointersRef.current.set(e.pointerId, -1);
+          activePointersRef.current.set(e.pointerId, null);
         }
       }
     };
 
     const handleGlobalPointerUp = (e: PointerEvent) => {
       if (e.pointerType === 'mouse') isMouseDownRef.current = false;
-      const prevMidi = activePointersRef.current.get(e.pointerId);
-      if (prevMidi !== undefined) {
-        if (prevMidi !== -1) onNoteOff(prevMidi, `pointer:${e.pointerId}`);
+      const prev = activePointersRef.current.get(e.pointerId);
+      if (prev !== undefined) {
+        if (prev) onNoteOff(prev.midi, `pointer:${e.pointerId}`, prev.side);
         activePointersRef.current.delete(e.pointerId);
       }
     };
 
     const handleWindowBlur = () => {
       isMouseDownRef.current = false;
-      activePointersRef.current.forEach((midi, pointerId) => {
-        if (midi !== -1) onNoteOff(midi, `pointer:${pointerId}`);
+      activePointersRef.current.forEach((entry, pointerId) => {
+        if (entry) onNoteOff(entry.midi, `pointer:${pointerId}`, entry.side);
       });
       activePointersRef.current.clear();
       resetAllKeys();
@@ -269,7 +280,7 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
       window.removeEventListener('blur', handleWindowBlur);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [getMidiFromPoint, onNoteOn, onNoteOff, resetAllKeys]);
+  }, [getKeyFromPoint, onNoteOn, onNoteOff, resetAllKeys]);
 
   const rangeMode: JankoRange = mobileMode ? 'mobile' : trimOuterOctaves;
   const { minMidi, maxMidi, totalWidthUnits } = getJankoRangeBounds(rangeMode);
@@ -282,63 +293,79 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
       onPointerDown={handlePointerDown}
       onContextMenu={(e) => e.preventDefault()}
       className="relative w-full bg-transparent select-none touch-none overflow-hidden z-30 shrink-0"
-      style={{ height: `calc((100vw / ${totalWidthUnits}) * 4 + 12px)` }}
+      style={{ height: `calc((100vw / ${totalWidthUnits}) * 4)` }}
     >
       {visibleKeys.flatMap((key) => {
         const { leftPercent, widthPercent, row } = getKeyLayoutPercent(key.midi, rangeMode);
         const soundingMidi = key.midi + jankoTranspose;
         const isBlack = isBlackMidi(soundingMidi);
         const noteName = getMidiNoteName(soundingMidi);
-        return [row, row + 2].map((rowIndex) => (
-          <div
-            key={`${key.midi}-${rowIndex}`}
-            role="button"
-            tabIndex={-1}
-            aria-label={`Key ${noteName}`}
-            data-midi={key.midi}
-            className="absolute p-[2px] flex items-center justify-center cursor-pointer select-none"
-            style={{
-              left: `${leftPercent}%`,
-              width: `${widthPercent}%`,
-              top: `calc(${rowIndex * 25}% + 1px)`,
-              height: 'calc(25% - 2px)',
-            }}
-          >
+        return [
+          { rowIndex: row, layerSide: 'right' as const },
+          { rowIndex: row + 2, layerSide: 'left' as const },
+        ].map(({ rowIndex, layerSide }) => {
+          const elementKey = `${layerSide}:${key.midi}`;
+          const layerColor = layerSide === 'right' ? rightNoteColor : leftNoteColor;
+          const labelColor = isBlack
+            ? layerColor
+            : isLightColor(layerColor)
+              ? '#09090b'
+              : '#ffffff';
+          const keyLabel = showKeyLabels
+            ? getJankoKeyboardLabel(soundingMidi - midiInputTranspose, layerSide)
+            : null;
+          return (
             <div
-              ref={(el) => {
-                if (el) {
-                  let set = keyElementsRef.current.get(key.midi);
-                  if (!set) {
-                    set = new Set();
-                    keyElementsRef.current.set(key.midi, set);
-                  }
-                  set.add(el);
-                } else {
-                  keyElementsRef.current.delete(key.midi);
-                }
-              }}
-              className={`relative overflow-hidden w-full aspect-square rounded-[32%] transition-all duration-75 pointer-events-none ${
-                jankoButtonIcon ? 'bg-transparent border-0' : isBlack ? 'bg-transparent border-[3px]' : 'border-2'
-              }`}
+              key={`${key.midi}-${rowIndex}`}
+              role="button"
+              tabIndex={-1}
+              aria-label={`Key ${noteName}`}
+              data-midi={key.midi}
+              data-side={layerSide}
+              className="absolute p-[2px] flex items-center justify-center cursor-pointer select-none"
               style={{
-                backgroundColor: jankoButtonIcon || isBlack ? undefined : jankoBoardColor,
-                borderColor: jankoButtonIcon ? 'transparent' : jankoBoardColor,
-                opacity: fadeJankoMode ? 0 : undefined,
+                left: `${leftPercent}%`,
+                width: `${widthPercent}%`,
+                top: `${rowIndex * 25}%`,
+                height: '25%',
               }}
             >
-              {jankoButtonIcon && (
-                <img
-                  src={jankoButtonIcon}
-                  alt=""
-                  draggable={false}
-                  className={`absolute inset-0 w-full h-full object-contain pointer-events-none ${
-                    isBlack ? 'opacity-65' : ''
-                  }`}
-                />
-              )}
+              <div
+                ref={(el) => {
+                  if (el) {
+                    let set = keyElementsRef.current.get(elementKey);
+                    if (!set) {
+                      set = new Set();
+                      keyElementsRef.current.set(elementKey, set);
+                    }
+                    set.add(el);
+                  } else {
+                    keyElementsRef.current.delete(elementKey);
+                  }
+                }}
+                className={`relative overflow-hidden w-full aspect-square rounded-[32%] transition-all duration-75 pointer-events-none flex items-center justify-center ${
+                  isBlack ? 'bg-transparent border-[3px]' : 'border-2'
+                }`}
+                style={{
+                  containerType: 'size',
+                  backgroundColor: isBlack ? undefined : layerColor,
+                  borderColor: layerColor,
+                  color: labelColor,
+                  opacity: fadeJankoMode ? 0 : undefined,
+                }}
+              >
+                {keyLabel && (
+                  <span
+                    className="relative z-10 font-bold leading-none select-none pointer-events-none"
+                    style={{ fontSize: '36cqw' }}
+                  >
+                    {keyLabel}
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
-        ));
+          );
+        });
       })}
     </nav>
   );

@@ -3,7 +3,6 @@
 const DB_NAME = 'synthesia_assets_db';
 const STORE_NAME = 'settings_media';
 const BG_KEY = 'custom_background_image';
-const BUTTON_ICON_KEY = 'custom_button_icon';
 
 function openAssetsDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -83,27 +82,6 @@ export async function loadCustomBackgroundFromDB(): Promise<string | null> {
  */
 export async function removeCustomBackgroundFromDB(): Promise<void> {
   return removeAssetFromDB(BG_KEY);
-}
-
-/**
- * Safely saves a custom button/note icon data string into IndexedDB
- */
-export async function saveButtonIconToDB(dataUrl: string): Promise<void> {
-  return saveAssetToDB(BUTTON_ICON_KEY, dataUrl);
-}
-
-/**
- * Safely loads the custom button/note icon data string from IndexedDB
- */
-export async function loadButtonIconFromDB(): Promise<string | null> {
-  return loadAssetFromDB(BUTTON_ICON_KEY);
-}
-
-/**
- * Removes the custom button/note icon from IndexedDB
- */
-export async function removeButtonIconFromDB(): Promise<void> {
-  return removeAssetFromDB(BUTTON_ICON_KEY);
 }
 
 /**

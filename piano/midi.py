@@ -1,5 +1,6 @@
 import sys
 import glob
+import time
 import signal
 import atexit
 import argparse
@@ -270,8 +271,21 @@ def main(args=None, stop_event=None, on_status=None):
             except Exception:
                 pass
 
+    DEBOUNCE_RELEASE_SEC = 0.01
     active_notes = {}
+    pending_releases = {}
     cleaned_up = False
+
+    def flush_pending_releases():
+        if not pending_releases:
+            return
+        now = time.monotonic()
+        expired = [k for k, deadline in pending_releases.items() if now >= deadline]
+        for k in expired:
+            pending_releases.pop(k, None)
+            if k in active_notes:
+                prev_note, prev_off_cmd = active_notes.pop(k)
+                broadcast_midi([prev_off_cmd, prev_note, 0])
 
     def cleanup():
         nonlocal cleaned_up
@@ -313,7 +327,14 @@ def main(args=None, stop_event=None, on_status=None):
     # Event Loop across all grabbed interfaces
     try:
         while stop_event is None or not stop_event.is_set():
-            for key, _ in sel.select(timeout=0.2):
+            flush_pending_releases()
+            if pending_releases:
+                next_deadline = min(pending_releases.values())
+                select_timeout = max(0.001, min(0.2, next_deadline - time.monotonic()))
+            else:
+                select_timeout = 0.2
+
+            for key, _ in sel.select(timeout=select_timeout):
                 dev = key.fileobj
                 try:
                     events = dev.read()
@@ -343,19 +364,23 @@ def main(args=None, stop_event=None, on_status=None):
                             note_off_cmd = 0x80 if is_right else 0x81
 
                             if key_event.keystate == key_event.key_down:
+                                if matched_key in pending_releases:
+                                    pending_releases.pop(matched_key)
+                                    continue
                                 if matched_key in active_notes:
-                                    prev_note, prev_off_cmd = active_notes.pop(matched_key)
-                                    broadcast_midi([prev_off_cmd, prev_note, 0])
+                                    continue
 
                                 active_notes[matched_key] = (note, note_off_cmd)
                                 broadcast_midi([note_on_cmd, note, velocity])
 
                             elif key_event.keystate == key_event.key_up:
                                 if matched_key in active_notes:
-                                    prev_note, prev_off_cmd = active_notes.pop(matched_key)
-                                    broadcast_midi([prev_off_cmd, prev_note, 0])
+                                    if matched_key not in pending_releases:
+                                        pending_releases[matched_key] = time.monotonic() + DEBOUNCE_RELEASE_SEC
                                 else:
                                     broadcast_midi([note_off_cmd, note, 0])
+
+            flush_pending_releases()
 
     except KeyboardInterrupt:
         pass

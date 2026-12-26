@@ -60,10 +60,10 @@ class AudioEngine {
 
   private isInitialized = false;
   private isSamplerLoaded = false;
-  private lowPassIntensity = 0.6;
-  private reverbIntensity = 0.35;
+  private lowPassIntensity = 0.5;
+  private reverbIntensity = 0.8;
   private echoIntensity = 0.2;
-  private sustainTime = 1.2;
+  private sustainTime = 10;
   private sustainState: Record<AudioSide, boolean> = {
     left: false,
     right: false,

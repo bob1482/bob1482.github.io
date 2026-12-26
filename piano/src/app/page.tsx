@@ -11,12 +11,10 @@ import {
   loadCustomBackgroundFromDB,
   saveCustomBackgroundToDB,
   removeCustomBackgroundFromDB,
-  loadButtonIconFromDB,
-  saveButtonIconToDB,
-  removeButtonIconFromDB,
   compressImageFile,
 } from '@/lib/backgroundStorage';
 import { QWERTY_TO_MIDI, QWERTY_TO_SIDE } from '@/lib/pianoGeometry';
+import { createCooldownGate, debounce, type DebouncedFn } from '@/lib/debounce';
 
 const SynthesiaCanvas = dynamic(
   () => import('@/components/SynthesiaCanvas').then((mod) => mod.SynthesiaCanvas),
@@ -30,28 +28,71 @@ export default function Home() {
   const [rightSustain, setRightSustain] = useState(false);
   const [songSustain, setSongSustain] = useState(false);
   const [backgroundImage, setBackgroundImage] = useState<string>('');
-  const [buttonIcon, setButtonIcon] = useState<string>('');
   const [isSamplerLoaded, setIsSamplerLoaded] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
-  const [zenMode, setZenMode] = useState(false);
-  const [fadeJankoMode, setFadeJankoMode] = useState(false);
+  const [fadeJankoMode, setFadeJankoMode] = useState(true);
+  const [showKeyLabels, setShowKeyLabels] = useState(true);
   const [touchscreenMode, setTouchscreenMode] = useState(false);
-  const [mobileMode, setMobileMode] = useState(false);
+  const [portraitMode, setPortraitMode] = useState(false);
+  const [isPortrait, setIsPortrait] = useState(false);
   const [hideMidiBar, setHideMidiBar] = useState(false);
   const [leftNoteColor, setLeftNoteColor] = useState('#ffffff');
   const [rightNoteColor, setRightNoteColor] = useState('#ffffff');
-  const [jankoBoardColor, setJankoBoardColor] = useState('#ffffff');
   const [jankoTranspose, setJankoTranspose] = useState(0);
   const [midiTranspose, setMidiTranspose] = useState(0);
   const [midiInputTranspose, setMidiInputTranspose] = useState(0);
-  const [sustainTime, setSustainTime] = useState(1.2);
-  const [lowPassIntensity, setLowPassIntensity] = useState(0.6);
-  const [reverbIntensity, setReverbIntensity] = useState(0.35);
+  const [lowPassIntensity, setLowPassIntensity] = useState(0.5);
+  const [reverbIntensity, setReverbIntensity] = useState(0.8);
   const [echoIntensity, setEchoIntensity] = useState(0.2);
 
   const pressedKeysRef = useRef<Map<string, { midi: number; side: 'left' | 'right' }>>(new Map());
   const leftSustainKeyHeldRef = useRef(false);
   const rightSustainKeyHeldRef = useRef(false);
+  const spaceSustainKeyHeldRef = useRef(false);
+  const lastSustainKeyUpTimeRef = useRef<{ left: number; right: number; space: number }>({
+    left: 0,
+    right: 0,
+    space: 0,
+  });
+  const playGateRef = useRef(createCooldownGate(200));
+  const seekGateRef = useRef(createCooldownGate(150));
+  const transposeGateRef = useRef(createCooldownGate(120));
+  const storageDebouncersRef = useRef<Map<string, DebouncedFn<(val: string) => void>>>(new Map());
+
+  const persistSettingDebounced = useCallback((key: string, value: string) => {
+    let fn = storageDebouncersRef.current.get(key);
+    if (!fn) {
+      fn = debounce((val: string) => {
+        window.localStorage.setItem(key, val);
+      }, 250);
+      storageDebouncersRef.current.set(key, fn);
+    }
+    fn(value);
+  }, []);
+
+  useEffect(() => {
+    const debouncers = storageDebouncersRef.current;
+    return () => {
+      debouncers.forEach((fn) => fn.cancel());
+      debouncers.clear();
+    };
+  }, []);
+  const autoPortraitRef = useRef(false);
+  const portraitModeRef = useRef(portraitMode);
+  portraitModeRef.current = portraitMode;
+  const touchscreenModeRef = useRef(touchscreenMode);
+  touchscreenModeRef.current = touchscreenMode;
+  const leftSustainRef = useRef(leftSustain);
+  leftSustainRef.current = leftSustain;
+  const rightSustainRef = useRef(rightSustain);
+  rightSustainRef.current = rightSustain;
+  const fadeJankoModeRef = useRef(fadeJankoMode);
+  fadeJankoModeRef.current = fadeJankoMode;
+  const preTouchStateRef = useRef<{
+    leftSustain: boolean;
+    rightSustain: boolean;
+    fadeJankoMode: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const savedLeftSustain = window.localStorage.getItem('piano:leftSustain');
@@ -70,9 +111,11 @@ export default function Home() {
     if (savedFadeJanko !== null) {
       setFadeJankoMode(savedFadeJanko === 'true');
     }
-    const savedMobileMode = window.localStorage.getItem('piano:mobileMode');
-    if (savedMobileMode !== null) {
-      setMobileMode(savedMobileMode === 'true');
+    const savedPortraitMode =
+      window.localStorage.getItem('piano:portraitMode') ??
+      window.localStorage.getItem('piano:mobileMode');
+    if (savedPortraitMode !== null && window.innerHeight <= window.innerWidth) {
+      setPortraitMode(savedPortraitMode === 'true');
     }
     const savedHideMidiBar = window.localStorage.getItem('piano:hideMidiBar');
     if (savedHideMidiBar !== null) {
@@ -85,10 +128,6 @@ export default function Home() {
     const savedRightColor = window.localStorage.getItem('piano:rightNoteColor');
     if (savedRightColor) {
       setRightNoteColor(savedRightColor);
-    }
-    const savedBoardColor = window.localStorage.getItem('piano:jankoBoardColor');
-    if (savedBoardColor) {
-      setJankoBoardColor(savedBoardColor);
     }
     const savedJankoTranspose = window.localStorage.getItem('piano:jankoTranspose');
     if (savedJankoTranspose !== null) {
@@ -115,16 +154,11 @@ export default function Home() {
         midiManager.setMidiInputTranspose(clamped);
       }
     }
-    const savedSustainTime = window.localStorage.getItem('piano:sustainTime');
-    if (savedSustainTime !== null) {
-      const parsed = Number.parseFloat(savedSustainTime);
-      if (!Number.isNaN(parsed)) {
-        const clamped = Math.max(0.1, Math.min(10.0, parsed));
-        setSustainTime(clamped);
-        audioEngine.setSustainTime(clamped);
-      }
-    }
     const savedLowPassIntensity = window.localStorage.getItem('piano:lowPassIntensity');
+    const savedShowKeyLabels = window.localStorage.getItem('piano:showKeyLabels');
+    if (savedShowKeyLabels !== null) {
+      setShowKeyLabels(savedShowKeyLabels === 'true');
+    }
     if (savedLowPassIntensity !== null) {
       const parsed = Number.parseFloat(savedLowPassIntensity);
       if (!Number.isNaN(parsed)) {
@@ -163,9 +197,6 @@ export default function Home() {
     void midiManager.initWebMidi();
     void loadCustomBackgroundFromDB().then((bg) => {
       if (bg) setBackgroundImage(bg);
-    });
-    void loadButtonIconFromDB().then((icon) => {
-      if (icon) setButtonIcon(icon);
     });
 
     const unsubPlay = midiManager.onPlaybackStateChange(setIsPlaying);
@@ -253,25 +284,6 @@ export default function Home() {
     setBackgroundImage('');
   }, []);
 
-  const handleButtonIconSelected = useCallback(async (file: File) => {
-    try {
-      const dataUrl = await compressImageFile(file, 512, 0.9);
-      await saveButtonIconToDB(dataUrl);
-      setButtonIcon(dataUrl);
-    } catch (err) {
-      console.error('Failed to save button icon:', err);
-    }
-  }, []);
-
-  const handleClearButtonIcon = useCallback(async () => {
-    await removeButtonIconFromDB();
-    setButtonIcon('');
-  }, []);
-
-  const handleEnableZenMode = useCallback(() => {
-    setZenMode(true);
-  }, []);
-
   const handleToggleFadeJankoMode = useCallback(() => {
     setFadeJankoMode((prev) => {
       const next = !prev;
@@ -280,18 +292,10 @@ export default function Home() {
     });
   }, []);
 
-  const handleToggleMobileMode = useCallback(() => {
-    setMobileMode((prev) => {
+  const handleToggleShowKeyLabels = useCallback(() => {
+    setShowKeyLabels((prev) => {
       const next = !prev;
-      window.localStorage.setItem('piano:mobileMode', String(next));
-      return next;
-    });
-  }, []);
-
-  const handleToggleHideMidiBar = useCallback(() => {
-    setHideMidiBar((prev) => {
-      const next = !prev;
-      window.localStorage.setItem('piano:hideMidiBar', String(next));
+      window.localStorage.setItem('piano:showKeyLabels', String(next));
       return next;
     });
   }, []);
@@ -309,25 +313,103 @@ export default function Home() {
     }
   }, []);
 
-  const handleEnableTouchscreenMode = useCallback(() => {
-    requestFullscreen();
-    setTouchscreenMode(true);
+  const snapshotPreTouchState = useCallback(() => {
+    if (preTouchStateRef.current) return;
+    preTouchStateRef.current = {
+      leftSustain: leftSustainRef.current,
+      rightSustain: rightSustainRef.current,
+      fadeJankoMode: fadeJankoModeRef.current,
+    };
+  }, []);
+
+  const applyTouchPerformanceAndSustain = useCallback(() => {
+    snapshotPreTouchState();
     setFadeJankoMode(false);
-    window.localStorage.setItem('piano:fadeJankoMode', 'false');
     setLeftSustain(true);
     audioEngine.setSustainPedal(true, 'left');
-    window.localStorage.setItem('piano:leftSustain', 'true');
     setRightSustain(true);
     audioEngine.setSustainPedal(true, 'right');
-    window.localStorage.setItem('piano:rightSustain', 'true');
-  }, [requestFullscreen]);
+  }, [snapshotPreTouchState]);
+
+  const restorePreTouchState = useCallback(() => {
+    const saved = preTouchStateRef.current ?? {
+      leftSustain: window.localStorage.getItem('piano:leftSustain') === 'true',
+      rightSustain: window.localStorage.getItem('piano:rightSustain') === 'true',
+      fadeJankoMode:
+        window.localStorage.getItem('piano:fadeJankoMode') !== null
+          ? window.localStorage.getItem('piano:fadeJankoMode') === 'true'
+          : true,
+    };
+    preTouchStateRef.current = null;
+    setFadeJankoMode(saved.fadeJankoMode);
+    setLeftSustain(saved.leftSustain);
+    audioEngine.setSustainPedal(saved.leftSustain, 'left');
+    setRightSustain(saved.rightSustain);
+    audioEngine.setSustainPedal(saved.rightSustain, 'right');
+  }, []);
+
+  const handleTogglePortraitMode = useCallback(() => {
+    autoPortraitRef.current = false;
+    const next = !portraitMode;
+    if (next) {
+      applyTouchPerformanceAndSustain();
+    } else if (!touchscreenModeRef.current) {
+      restorePreTouchState();
+    }
+    setPortraitMode(next);
+    window.localStorage.setItem('piano:portraitMode', String(next));
+  }, [portraitMode, applyTouchPerformanceAndSustain, restorePreTouchState]);
+
+  const handleToggleHideMidiBar = useCallback(() => {
+    setHideMidiBar((prev) => {
+      const next = !prev;
+      window.localStorage.setItem('piano:hideMidiBar', String(next));
+      return next;
+    });
+  }, []);
+
+  const handleEnableTouchscreenMode = useCallback(() => {
+    requestFullscreen();
+    applyTouchPerformanceAndSustain();
+    setTouchscreenMode(true);
+  }, [requestFullscreen, applyTouchPerformanceAndSustain]);
+
+  const exitTouchscreenMode = useCallback(() => {
+    setTouchscreenMode(false);
+    if (!portraitModeRef.current) {
+      restorePreTouchState();
+    }
+  }, [restorePreTouchState]);
+
+  useEffect(() => {
+    const updateOrientation = () => {
+      const portrait = window.innerHeight > window.innerWidth;
+      setIsPortrait(portrait);
+      if (portrait) {
+        autoPortraitRef.current = true;
+        if (!portraitModeRef.current) {
+          applyTouchPerformanceAndSustain();
+          setPortraitMode(true);
+        }
+      } else if (autoPortraitRef.current) {
+        autoPortraitRef.current = false;
+        if (!touchscreenModeRef.current) {
+          restorePreTouchState();
+        }
+        setPortraitMode(false);
+      }
+    };
+    updateOrientation();
+    window.addEventListener('resize', updateOrientation);
+    return () => window.removeEventListener('resize', updateOrientation);
+  }, [applyTouchPerformanceAndSustain, restorePreTouchState]);
 
   useEffect(() => {
     if (!touchscreenMode) return;
     const handleFullscreenChange = () => {
       const doc = document as Document & { webkitFullscreenElement?: Element | null };
       if (!doc.fullscreenElement && !doc.webkitFullscreenElement) {
-        setTouchscreenMode(false);
+        exitTouchscreenMode();
       }
     };
     document.addEventListener('fullscreenchange', handleFullscreenChange);
@@ -336,22 +418,17 @@ export default function Home() {
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
     };
-  }, [touchscreenMode]);
+  }, [touchscreenMode, exitTouchscreenMode]);
 
   const handleLeftNoteColorChange = useCallback((color: string) => {
     setLeftNoteColor(color);
-    window.localStorage.setItem('piano:leftNoteColor', color);
-  }, []);
+    persistSettingDebounced('piano:leftNoteColor', color);
+  }, [persistSettingDebounced]);
 
   const handleRightNoteColorChange = useCallback((color: string) => {
     setRightNoteColor(color);
-    window.localStorage.setItem('piano:rightNoteColor', color);
-  }, []);
-
-  const handleJankoBoardColorChange = useCallback((color: string) => {
-    setJankoBoardColor(color);
-    window.localStorage.setItem('piano:jankoBoardColor', color);
-  }, []);
+    persistSettingDebounced('piano:rightNoteColor', color);
+  }, [persistSettingDebounced]);
 
   const handleJankoTransposeChange = useCallback((next: number) => {
     const clamped = Math.max(-24, Math.min(24, Math.round(next)));
@@ -377,32 +454,97 @@ export default function Home() {
     window.localStorage.setItem('piano:midiInputTranspose', String(clamped));
   }, []);
 
-  const handleSustainTimeChange = useCallback((seconds: number) => {
-    const clamped = Math.max(0.1, Math.min(10.0, seconds));
-    setSustainTime(clamped);
-    audioEngine.setSustainTime(clamped);
-    window.localStorage.setItem('piano:sustainTime', String(clamped));
-  }, []);
-
   const handleLowPassIntensityChange = useCallback((intensity: number) => {
     const clamped = Math.max(0, Math.min(1, intensity));
     setLowPassIntensity(clamped);
     audioEngine.setLowPassIntensity(clamped);
-    window.localStorage.setItem('piano:lowPassIntensity', String(clamped));
-  }, []);
+    persistSettingDebounced('piano:lowPassIntensity', String(clamped));
+  }, [persistSettingDebounced]);
 
   const handleReverbIntensityChange = useCallback((intensity: number) => {
     const clamped = Math.max(0, Math.min(1, intensity));
     setReverbIntensity(clamped);
     audioEngine.setReverbIntensity(clamped);
-    window.localStorage.setItem('piano:reverbIntensity', String(clamped));
-  }, []);
+    persistSettingDebounced('piano:reverbIntensity', String(clamped));
+  }, [persistSettingDebounced]);
 
   const handleEchoIntensityChange = useCallback((intensity: number) => {
     const clamped = Math.max(0, Math.min(1, intensity));
     setEchoIntensity(clamped);
     audioEngine.setEchoIntensity(clamped);
-    window.localStorage.setItem('piano:echoIntensity', String(clamped));
+    persistSettingDebounced('piano:echoIntensity', String(clamped));
+  }, [persistSettingDebounced]);
+
+  const handleResetAll = useCallback(async () => {
+    storageDebouncersRef.current.forEach((fn) => fn.cancel());
+    storageDebouncersRef.current.clear();
+
+    pressedKeysRef.current.forEach((entry, code) => {
+      midiManager.triggerLiveNoteOff(entry.midi, `kbd:${code}`, entry.side);
+    });
+    pressedKeysRef.current.clear();
+    leftSustainKeyHeldRef.current = false;
+    rightSustainKeyHeldRef.current = false;
+    spaceSustainKeyHeldRef.current = false;
+    preTouchStateRef.current = null;
+    autoPortraitRef.current = false;
+
+    midiManager.clearSong();
+    setCurrentSong(null);
+    setIsPlaying(false);
+    setSongSustain(false);
+    audioEngine.releaseAll();
+
+    setLeftSustain(false);
+    audioEngine.setSustainPedal(false, 'left');
+    setRightSustain(false);
+    audioEngine.setSustainPedal(false, 'right');
+
+    setFadeJankoMode(true);
+    setShowKeyLabels(true);
+    setTouchscreenMode(false);
+    setPortraitMode(false);
+    setHideMidiBar(false);
+
+    setLeftNoteColor('#ffffff');
+    setRightNoteColor('#ffffff');
+
+    setJankoTranspose(0);
+    setMidiTranspose(0);
+    midiManager.setSongTranspose(0);
+    setMidiInputTranspose(0);
+    midiManager.setMidiInputTranspose(0);
+
+    setLowPassIntensity(0.5);
+    audioEngine.setLowPassIntensity(0.5);
+    setReverbIntensity(0.8);
+    audioEngine.setReverbIntensity(0.8);
+    setEchoIntensity(0.2);
+    audioEngine.setEchoIntensity(0.2);
+
+    [
+      'piano:leftSustain',
+      'piano:rightSustain',
+      'piano:fadeJankoMode',
+      'piano:showKeyLabels',
+      'piano:portraitMode',
+      'piano:mobileMode',
+      'piano:hideMidiBar',
+      'piano:leftNoteColor',
+      'piano:rightNoteColor',
+      'piano:jankoBoardColor',
+      'piano:jankoTranspose',
+      'piano:midiTranspose',
+      'piano:midiInputTranspose',
+      'piano:sustainTime',
+      'piano:lowPassIntensity',
+      'piano:lowPassEnabled',
+      'piano:reverbIntensity',
+      'piano:echoIntensity',
+    ].forEach((key) => window.localStorage.removeItem(key));
+
+    await removeCustomBackgroundFromDB();
+    setBackgroundImage('');
   }, []);
 
   // QWERTY Keyboard, 1 / Backslash Sustain & Transport Hotkeys
@@ -419,10 +561,9 @@ export default function Home() {
         return;
       }
 
-      if (e.code === 'Escape' && (touchscreenMode || zenMode)) {
+      if (e.code === 'Escape' && touchscreenMode) {
         e.preventDefault();
-        setTouchscreenMode(false);
-        setZenMode(false);
+        exitTouchscreenMode();
         return;
       }
 
@@ -432,7 +573,12 @@ export default function Home() {
 
       if (e.code === 'Digit1') {
         e.preventDefault();
-        if (!e.repeat && !leftSustainKeyHeldRef.current) {
+        const now = performance.now();
+        if (
+          !e.repeat &&
+          !leftSustainKeyHeldRef.current &&
+          now - lastSustainKeyUpTimeRef.current.left >= 60
+        ) {
           leftSustainKeyHeldRef.current = true;
           handleToggleLeftSustain();
         }
@@ -440,7 +586,12 @@ export default function Home() {
       }
       if (e.code === 'Backslash') {
         e.preventDefault();
-        if (!e.repeat && !rightSustainKeyHeldRef.current) {
+        const now = performance.now();
+        if (
+          !e.repeat &&
+          !rightSustainKeyHeldRef.current &&
+          now - lastSustainKeyUpTimeRef.current.right >= 60
+        ) {
           rightSustainKeyHeldRef.current = true;
           handleToggleRightSustain();
         }
@@ -449,22 +600,53 @@ export default function Home() {
 
       if (e.code === 'Space') {
         e.preventDefault();
-        if (!e.repeat) {
-          handleTogglePlay();
+        if (currentSong) {
+          if (!e.repeat) {
+            playGateRef.current(handleTogglePlay);
+          }
+          return;
+        }
+        const now = performance.now();
+        if (
+          !e.repeat &&
+          !spaceSustainKeyHeldRef.current &&
+          now - lastSustainKeyUpTimeRef.current.space >= 60
+        ) {
+          spaceSustainKeyHeldRef.current = true;
+          handleToggleLeftSustain();
+          handleToggleRightSustain();
         }
         return;
       }
       if (e.code === 'ArrowLeft' && currentSong) {
         e.preventDefault();
         if (!e.repeat) {
-          midiManager.seek(midiManager.getPlaybackTime() - 5);
+          seekGateRef.current(() => midiManager.seek(midiManager.getPlaybackTime() - 5));
         }
         return;
       }
       if (e.code === 'ArrowRight' && currentSong) {
         e.preventDefault();
         if (!e.repeat) {
-          midiManager.seek(midiManager.getPlaybackTime() + 5);
+          seekGateRef.current(() => midiManager.seek(midiManager.getPlaybackTime() + 5));
+        }
+        return;
+      }
+      if (e.code === 'ArrowUp') {
+        e.preventDefault();
+        if (!e.repeat) {
+          transposeGateRef.current(() =>
+            handleMidiInputTransposeChange(midiManager.getMidiInputTranspose() + 1)
+          );
+        }
+        return;
+      }
+      if (e.code === 'ArrowDown') {
+        e.preventDefault();
+        if (!e.repeat) {
+          transposeGateRef.current(() =>
+            handleMidiInputTransposeChange(midiManager.getMidiInputTranspose() - 1)
+          );
         }
         return;
       }
@@ -486,6 +668,7 @@ export default function Home() {
         e.preventDefault();
         if (leftSustainKeyHeldRef.current) {
           leftSustainKeyHeldRef.current = false;
+          lastSustainKeyUpTimeRef.current.left = performance.now();
           handleToggleLeftSustain();
         }
         return;
@@ -494,6 +677,17 @@ export default function Home() {
         e.preventDefault();
         if (rightSustainKeyHeldRef.current) {
           rightSustainKeyHeldRef.current = false;
+          lastSustainKeyUpTimeRef.current.right = performance.now();
+          handleToggleRightSustain();
+        }
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (spaceSustainKeyHeldRef.current) {
+          spaceSustainKeyHeldRef.current = false;
+          lastSustainKeyUpTimeRef.current.space = performance.now();
+          handleToggleLeftSustain();
           handleToggleRightSustain();
         }
         return;
@@ -519,6 +713,11 @@ export default function Home() {
         rightSustainKeyHeldRef.current = false;
         handleToggleRightSustain();
       }
+      if (spaceSustainKeyHeldRef.current) {
+        spaceSustainKeyHeldRef.current = false;
+        handleToggleLeftSustain();
+        handleToggleRightSustain();
+      }
     };
 
     window.addEventListener('keydown', handleKeyDown);
@@ -529,7 +728,15 @@ export default function Home() {
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
     };
-  }, [currentSong, touchscreenMode, zenMode, handleTogglePlay, handleToggleLeftSustain, handleToggleRightSustain]);
+  }, [
+    currentSong,
+    touchscreenMode,
+    exitTouchscreenMode,
+    handleTogglePlay,
+    handleToggleLeftSustain,
+    handleToggleRightSustain,
+    handleMidiInputTransposeChange,
+  ]);
 
   const handleNoteOn = useCallback((midi: number, velocity = 0.85, inputId?: string, side?: 'left' | 'right') => {
     midiManager.triggerLiveNoteOn(midi, velocity, inputId, side);
@@ -572,27 +779,24 @@ export default function Home() {
       )}
 
       {/* Minimal Top HUD */}
-      {!touchscreenMode && !zenMode && (
+      {!touchscreenMode && (
         <ControlsOverlay
           isSongActive={Boolean(currentSong)}
           isPlaying={isPlaying}
           leftSustain={leftSustain || songSustain}
           rightSustain={rightSustain || songSustain}
           hasBackground={Boolean(backgroundImage)}
-          buttonIcon={buttonIcon}
           isSamplerLoaded={isSamplerLoaded}
-          zenMode={zenMode}
           fadeJankoMode={fadeJankoMode}
+          showKeyLabels={showKeyLabels}
           touchscreenMode={touchscreenMode}
-          mobileMode={mobileMode}
+          portraitMode={portraitMode}
           hideMidiBar={hideMidiBar}
           leftNoteColor={leftNoteColor}
           rightNoteColor={rightNoteColor}
-          jankoBoardColor={jankoBoardColor}
           jankoTranspose={jankoTranspose}
           midiTranspose={midiTranspose}
           midiInputTranspose={midiInputTranspose}
-          sustainTime={sustainTime}
           lowPassIntensity={lowPassIntensity}
           reverbIntensity={reverbIntensity}
           echoIntensity={echoIntensity}
@@ -604,110 +808,113 @@ export default function Home() {
           onToggleRightSustain={handleToggleRightSustain}
           onBackgroundSelected={handleBackgroundSelected}
           onClearBackground={handleClearBackground}
-          onButtonIconSelected={handleButtonIconSelected}
-          onClearButtonIcon={handleClearButtonIcon}
-          onEnableZenMode={handleEnableZenMode}
           onToggleFadeJankoMode={handleToggleFadeJankoMode}
+          onToggleShowKeyLabels={handleToggleShowKeyLabels}
           onEnableTouchscreenMode={handleEnableTouchscreenMode}
-          onToggleMobileMode={handleToggleMobileMode}
+          onTogglePortraitMode={handleTogglePortraitMode}
           onToggleHideMidiBar={handleToggleHideMidiBar}
           onLeftNoteColorChange={handleLeftNoteColorChange}
           onRightNoteColorChange={handleRightNoteColorChange}
-          onJankoBoardColorChange={handleJankoBoardColorChange}
           onJankoTransposeChange={handleJankoTransposeChange}
           onMidiTransposeChange={handleMidiTransposeChange}
           onMidiInputTransposeChange={handleMidiInputTransposeChange}
-          onSustainTimeChange={handleSustainTimeChange}
           onLowPassIntensityChange={handleLowPassIntensityChange}
           onReverbIntensityChange={handleReverbIntensityChange}
           onEchoIntensityChange={handleEchoIntensityChange}
+          onResetAll={handleResetAll}
         />
       )}
 
       {/* Falling / Rising Note Canvas & Side Wicki Boards */}
-      {!zenMode && (
-        <div className="relative flex-1 w-full overflow-hidden z-10">
-          {!touchscreenMode && !mobileMode && (
+      <div className="relative flex-1 w-full overflow-hidden z-10">
+          {!touchscreenMode && !portraitMode && (
             <SynthesiaCanvas
               isPlaying={isPlaying}
-              mobileMode={mobileMode}
+              mobileMode={portraitMode}
               jankoTranspose={jankoTranspose}
               leftNoteColor={leftNoteColor}
               rightNoteColor={rightNoteColor}
-              jankoBoardColor={jankoBoardColor}
-              buttonIcon={buttonIcon}
             />
           )}
 
-          {mobileMode && !touchscreenMode ? (
+          {portraitMode && !touchscreenMode ? (
             <div
-              className="absolute inset-x-2 top-14 bottom-2 z-20 flex items-end justify-center pointer-events-none"
+              className="absolute inset-x-1 top-10 bottom-1 z-20 flex items-end justify-center pointer-events-none"
               style={{ containerType: 'size' }}
             >
               <WickiBoard
                 side="right"
                 mobileMode
                 fadeJankoMode={fadeJankoMode}
+                showKeyLabels={showKeyLabels}
                 leftNoteColor={leftNoteColor}
                 rightNoteColor={rightNoteColor}
                 boardColor={rightNoteColor}
-                buttonIcon={buttonIcon}
                 midiInputTranspose={midiInputTranspose}
                 onNoteOn={handleNoteOn}
                 onNoteOff={handleNoteOff}
               />
             </div>
           ) : (
-            <div
-              className={
-                touchscreenMode
-                  ? 'w-full h-full flex items-center justify-between px-2'
-                  : ''
-              }
-            >
-              <div className={touchscreenMode ? 'z-20' : 'absolute bottom-2 left-2 z-20'}>
-                <WickiBoard
-                  side="left"
-                  fadeJankoMode={fadeJankoMode}
-                  leftNoteColor={leftNoteColor}
-                  rightNoteColor={rightNoteColor}
-                  boardColor={leftNoteColor}
-                  buttonIcon={buttonIcon}
-                  midiInputTranspose={midiInputTranspose}
-                  maximized={touchscreenMode}
-                  onNoteOn={handleNoteOn}
-                  onNoteOff={handleNoteOff}
-                />
-              </div>
+            (touchscreenMode || !isPortrait) && (
+              <div
+                className={
+                  touchscreenMode
+                    ? 'w-full h-full flex items-center justify-between px-2'
+                    : 'absolute inset-x-2 bottom-2 z-20 flex items-end justify-between pointer-events-none'
+                }
+                style={
+                  touchscreenMode
+                    ? undefined
+                    : {
+                        top: 'calc(clamp(36px, calc(30vw / 6.5 - 4px), 64px) + 26px)',
+                        containerType: 'size',
+                      }
+                }
+              >
+                <div className="z-20">
+                  <WickiBoard
+                    side="left"
+                    fadeJankoMode={fadeJankoMode}
+                    showKeyLabels={showKeyLabels}
+                    leftNoteColor={leftNoteColor}
+                    rightNoteColor={rightNoteColor}
+                    boardColor={leftNoteColor}
+                    midiInputTranspose={midiInputTranspose}
+                    maximized={touchscreenMode}
+                    onNoteOn={handleNoteOn}
+                    onNoteOff={handleNoteOff}
+                  />
+                </div>
 
-              <div className={touchscreenMode ? 'z-20' : 'absolute bottom-2 right-2 z-20'}>
-                <WickiBoard
-                  side="right"
-                  fadeJankoMode={fadeJankoMode}
-                  leftNoteColor={leftNoteColor}
-                  rightNoteColor={rightNoteColor}
-                  boardColor={rightNoteColor}
-                  buttonIcon={buttonIcon}
-                  midiInputTranspose={midiInputTranspose}
-                  maximized={touchscreenMode}
-                  onNoteOn={handleNoteOn}
-                  onNoteOff={handleNoteOff}
-                />
+                <div className="z-20">
+                  <WickiBoard
+                    side="right"
+                    fadeJankoMode={fadeJankoMode}
+                    showKeyLabels={showKeyLabels}
+                    leftNoteColor={leftNoteColor}
+                    rightNoteColor={rightNoteColor}
+                    boardColor={rightNoteColor}
+                    midiInputTranspose={midiInputTranspose}
+                    maximized={touchscreenMode}
+                    onNoteOn={handleNoteOn}
+                    onNoteOff={handleNoteOff}
+                  />
+                </div>
               </div>
-            </div>
+            )
           )}
-        </div>
-      )}
+      </div>
 
       {/* Jankó Piano */}
-      {!touchscreenMode && !zenMode && (
+      {!touchscreenMode && !portraitMode && !isPortrait && (
         <PianoKeyboard
-          mobileMode={mobileMode}
+          mobileMode={portraitMode}
+          showKeyLabels={showKeyLabels}
           leftNoteColor={leftNoteColor}
           rightNoteColor={rightNoteColor}
-          jankoBoardColor={jankoBoardColor}
-          jankoButtonIcon={buttonIcon}
           jankoTranspose={jankoTranspose}
+          midiInputTranspose={midiInputTranspose}
           onNoteOn={handleNoteOn}
           onNoteOff={handleNoteOff}
         />

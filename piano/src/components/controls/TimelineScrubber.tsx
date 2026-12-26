@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { midiManager } from '@/lib/midiEngine';
 import { formatTime } from './utils';
+import { debounce } from '@/lib/debounce';
 
 export interface TimelineScrubberProps {
   isSongActive: boolean;
@@ -20,6 +21,18 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = React.memo(({
   const [playbackTime, setPlaybackTime] = useState<number>(() => midiManager.getPlaybackTime());
   const [songDuration, setSongDuration] = useState<number>(() => midiManager.getCurrentSong()?.duration || 0);
   const isDraggingRef = useRef(false);
+  const onSeekRef = useRef(onSeek);
+  onSeekRef.current = onSeek;
+  const debouncedSeekRef = useRef(
+    debounce((time: number) => {
+      onSeekRef.current(time);
+    }, 50)
+  );
+
+  useEffect(() => {
+    const debouncedSeek = debouncedSeekRef.current;
+    return () => debouncedSeek.cancel();
+  }, []);
 
   const stopDragging = useCallback(() => {
     isDraggingRef.current = false;
@@ -52,7 +65,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = React.memo(({
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = parseFloat(e.target.value);
     setPlaybackTime(val);
-    onSeek(val);
+    debouncedSeekRef.current(val);
   };
 
   const progressPercent = songDuration > 0 ? Math.min(100, Math.max(0, (playbackTime / songDuration) * 100)) : 0;
@@ -73,7 +86,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = React.memo(({
               const ratio = Math.max(0, Math.min(1, (rect.bottom - clientY) / rect.height));
               const newTime = ratio * songDuration;
               setPlaybackTime(newTime);
-              onSeek(newTime);
+              debouncedSeekRef.current(newTime);
             };
             updateFromClientY(e.clientY);
             const onPointerMove = (ev: PointerEvent) => updateFromClientY(ev.clientY);

@@ -31,6 +31,7 @@ export interface MidiSong {
 
 interface WebMidiInputPort {
   id: string;
+  name?: string;
   onmidimessage: ((event: { data: Uint8Array }) => void) | null;
 }
 
@@ -58,7 +59,11 @@ class MidiManager {
 
   private activeLiveInputs = new Map<number, Set<string>>();
   private activeMidiInputNotes = new Map<string, { midi: number; side: NoteSide; inputId: string }>();
-  private lastMidiNoteOnTime = new Map<number, number>();
+  private lastMidiNoteOnTime = new Map<string, number>();
+  private lastMidiNoteOffTime = new Map<string, number>();
+  private lastLiveNoteOnTime = new Map<string, number>();
+  private lastLiveNoteOffTime = new Map<string, number>();
+  private lastMidiSustainState = new Map<NoteSide, { time: number; active: boolean }>();
 
   private currentSong: MidiSong | null = null;
   private isPlaying = false;
@@ -88,7 +93,15 @@ class MidiManager {
 
   private bindMidiInputs() {
     if (!this.midiAccess) return;
-    for (const input of this.midiAccess.inputs.values()) {
+    const inputs = Array.from(this.midiAccess.inputs.values());
+    const hasVirtualKeyboard = inputs.some((input) =>
+      input.name?.includes('Mechanical MIDI Keyboard')
+    );
+    for (const input of inputs) {
+      if (hasVirtualKeyboard && input.name?.includes('Midi Through')) {
+        input.onmidimessage = null;
+        continue;
+      }
       input.onmidimessage = (event) => this.handleMidiMessage(event.data, input.id);
     }
   }
@@ -104,10 +117,13 @@ class MidiManager {
     const noteKey = `${inputId}:${data1}`;
 
     if (status === 0x90 && data2 > 0) {
+      if (this.activeMidiInputNotes.has(noteKey)) return;
       const now = performance.now();
-      const lastTime = this.lastMidiNoteOnTime.get(data1) ?? 0;
-      if (now - lastTime < 20) return;
-      this.lastMidiNoteOnTime.set(data1, now);
+      const debounceKey = `${side}:${data1}`;
+      const lastOnTime = this.lastMidiNoteOnTime.get(debounceKey) ?? 0;
+      const lastOffTime = this.lastMidiNoteOffTime.get(debounceKey) ?? 0;
+      if (now - lastOnTime < 50 || now - lastOffTime < 50) return;
+      this.lastMidiNoteOnTime.set(debounceKey, now);
       const transposedMidi = data1 + this.midiInputTranspose;
       if (transposedMidi >= MIN_MIDI && transposedMidi <= MAX_MIDI) {
         this.activeMidiInputNotes.set(noteKey, { midi: transposedMidi, side, inputId });
@@ -115,6 +131,7 @@ class MidiManager {
         this.triggerLiveNoteOn(transposedMidi, boostedVelocity, inputId, side);
       }
     } else if (status === 0x80 || (status === 0x90 && data2 === 0)) {
+      this.lastMidiNoteOffTime.set(`${side}:${data1}`, performance.now());
       const active = this.activeMidiInputNotes.get(noteKey);
       if (active) {
         this.activeMidiInputNotes.delete(noteKey);
@@ -124,6 +141,10 @@ class MidiManager {
       }
     } else if (status === 0xb0 && data1 === 64) {
       const active = data2 >= 64;
+      const now = performance.now();
+      const prev = this.lastMidiSustainState.get(side);
+      if (prev && (prev.active === active || now - prev.time < 80)) return;
+      this.lastMidiSustainState.set(side, { time: now, active });
       audioEngine.setSustainPedal(active, side);
       this.sustainListeners.forEach((cb) => cb(active, side));
     }
@@ -132,6 +153,15 @@ class MidiManager {
   public triggerLiveNoteOn(midi: number, velocity = 0.8, inputId = 'local', side: NoteSide = 'global') {
     if (midi < MIN_MIDI || midi > MAX_MIDI) return;
     let inputs = this.activeLiveInputs.get(midi);
+    if (inputs?.has(inputId)) return;
+
+    const now = performance.now();
+    const liveKey = `${side}:${midi}`;
+    const lastOnTime = this.lastLiveNoteOnTime.get(liveKey) ?? 0;
+    const lastOffTime = this.lastLiveNoteOffTime.get(liveKey) ?? 0;
+    if (now - lastOnTime < 45 || now - lastOffTime < 50) return;
+    this.lastLiveNoteOnTime.set(liveKey, now);
+
     if (!inputs) {
       inputs = new Set();
       this.activeLiveInputs.set(midi, inputs);
@@ -144,6 +174,7 @@ class MidiManager {
 
   public triggerLiveNoteOff(midi: number, inputId = 'local', side: NoteSide = 'global') {
     if (midi < MIN_MIDI || midi > MAX_MIDI) return;
+    this.lastLiveNoteOffTime.set(`${side}:${midi}`, performance.now());
     const inputs = this.activeLiveInputs.get(midi);
     if (inputs) {
       inputs.delete(inputId);

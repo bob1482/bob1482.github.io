@@ -81,6 +81,15 @@ export function getJianpuNote(midi: number): JianpuNote {
   };
 }
 
+export function isLightColor(hex: string): boolean {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return true;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.5;
+}
+
 export function isBlackMidi(midi: number): boolean {
   return IS_BLACK_PATTERN[((midi % 12) + 12) % 12];
 }
@@ -195,6 +204,46 @@ for (let r = 0; r < KEYBOARD_EVENT_MATRIX.length; r++) {
 QWERTY_TO_MIDI['AltRight'] = 50; // D3
 QWERTY_TO_SIDE['AltRight'] = 'right';
 
+const CODE_DISPLAY_LABELS: Record<string, string> = {
+  Minus: '-',
+  Equal: '=',
+  Backspace: '⌫',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Semicolon: ';',
+  Quote: "'",
+  Enter: '↵',
+  ShiftLeft: '⇧',
+  ShiftRight: '⇧',
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+};
+
+function formatKeyboardCodeLabel(code: string): string | null {
+  if (code === 'AltRight') return null;
+  if (CODE_DISPLAY_LABELS[code]) return CODE_DISPLAY_LABELS[code];
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  return code;
+}
+
+export function getWickiKeyboardLabel(
+  row: number,
+  col: number,
+  side: 'left' | 'right'
+): string | null {
+  if (row < 0 || row >= WICKI_BOARD_ROWS || col < 0 || col >= WICKI_BOARD_COLS) {
+    return null;
+  }
+  const boardCol = side === 'left' ? col : col + WICKI_BOARD_COLS;
+  const code =
+    row >= 4
+      ? KEYBOARD_EVENT_MATRIX[row - 4][boardCol]
+      : KEYBOARD_EVENT_MATRIX[3 - row][11 - boardCol];
+  return code ? formatKeyboardCodeLabel(code) : null;
+}
+
 export interface WickiKey {
   midi: number;
   name: string;
@@ -215,7 +264,7 @@ export const WICKI_TOUCH_BOARD_ROWS = WICKI_BOARD_ROWS - 2;
 export const WICKI_TOUCH_BOARD_COLS = WICKI_BOARD_COLS - 2;
 export const WICKI_TOUCH_BOARD_WIDTH_UNITS = WICKI_TOUCH_BOARD_COLS + 0.5;
 
-export const WICKI_MOBILE_BOARD_ROWS = 6;
+export const WICKI_MOBILE_BOARD_ROWS = 8;
 export const WICKI_MOBILE_BOARD_COLS = 4;
 export const WICKI_MOBILE_BOARD_WIDTH_UNITS = WICKI_MOBILE_BOARD_COLS + 0.5;
 
@@ -268,4 +317,25 @@ export const WICKI_LEFT_KEYS = generateWickiBoardKeys(27); // D#1 base
 export const WICKI_RIGHT_KEYS = generateWickiBoardKeys(51); // D#3 base
 export const WICKI_TOUCH_LEFT_KEYS = generateWickiBoardKeys(39, WICKI_BOARD_ROWS, WICKI_BOARD_COLS, true);
 export const WICKI_TOUCH_RIGHT_KEYS = generateWickiBoardKeys(39, WICKI_BOARD_ROWS, WICKI_BOARD_COLS, true);
-export const WICKI_MOBILE_KEYS = generateWickiBoardKeys(39, WICKI_BOARD_ROWS, WICKI_BOARD_COLS, true);
+export const WICKI_MOBILE_KEYS = generateWickiBoardKeys(39, WICKI_MOBILE_BOARD_ROWS + 2, WICKI_BOARD_COLS, true);
+
+const MIDI_SIDE_TO_QWERTY_LABEL: Record<string, string> = {};
+for (const [code, midi] of Object.entries(QWERTY_TO_MIDI)) {
+  const side = QWERTY_TO_SIDE[code];
+  const label = formatKeyboardCodeLabel(code);
+  if (side && label) {
+    MIDI_SIDE_TO_QWERTY_LABEL[`${side}:${midi}`] = label;
+  }
+}
+for (const k of WICKI_LEFT_KEYS) {
+  const label = getWickiKeyboardLabel(k.row, k.col, 'left');
+  if (label) MIDI_SIDE_TO_QWERTY_LABEL[`left:${k.midi}`] = label;
+}
+for (const k of WICKI_RIGHT_KEYS) {
+  const label = getWickiKeyboardLabel(k.row, k.col, 'right');
+  if (label) MIDI_SIDE_TO_QWERTY_LABEL[`right:${k.midi}`] = label;
+}
+
+export function getJankoKeyboardLabel(midi: number, side: 'left' | 'right'): string | null {
+  return MIDI_SIDE_TO_QWERTY_LABEL[`${side}:${midi}`] ?? null;
+}

@@ -9,7 +9,7 @@ import {
   Image as ImageIcon,
   X,
   Loader2,
-  Settings,
+  Bolt,
   Minus,
   Plus,
   SlidersHorizontal,
@@ -17,8 +17,12 @@ import {
   ArrowUpDown,
   FileMusic,
   Volume2,
+  RotateCcw,
 } from 'lucide-react';
 import { TimelineScrubber } from './controls/TimelineScrubber';
+import { SustainTrail } from './controls/SustainTrail';
+import { createCooldownGate } from '@/lib/debounce';
+import { isLightColor } from '@/lib/pianoGeometry';
 
 type SettingsGroupId = 'modes' | 'audio' | 'appearance' | 'transpose' | 'midi';
 
@@ -40,20 +44,17 @@ interface ControlsOverlayProps {
   leftSustain: boolean;
   rightSustain: boolean;
   hasBackground: boolean;
-  buttonIcon: string;
   isSamplerLoaded: boolean;
-  zenMode: boolean;
   fadeJankoMode: boolean;
+  showKeyLabels: boolean;
   touchscreenMode: boolean;
-  mobileMode: boolean;
+  portraitMode: boolean;
   hideMidiBar: boolean;
   leftNoteColor: string;
   rightNoteColor: string;
-  jankoBoardColor: string;
   jankoTranspose: number;
   midiTranspose: number;
   midiInputTranspose: number;
-  sustainTime: number;
   lowPassIntensity: number;
   reverbIntensity: number;
   echoIntensity: number;
@@ -65,23 +66,20 @@ interface ControlsOverlayProps {
   onToggleRightSustain: () => void;
   onBackgroundSelected: (file: File) => void;
   onClearBackground: () => void;
-  onButtonIconSelected: (file: File) => void;
-  onClearButtonIcon: () => void;
-  onEnableZenMode: () => void;
   onToggleFadeJankoMode: () => void;
+  onToggleShowKeyLabels: () => void;
   onEnableTouchscreenMode: () => void;
-  onToggleMobileMode: () => void;
+  onTogglePortraitMode: () => void;
   onToggleHideMidiBar: () => void;
   onLeftNoteColorChange: (color: string) => void;
   onRightNoteColorChange: (color: string) => void;
-  onJankoBoardColorChange: (color: string) => void;
   onJankoTransposeChange: (semitones: number) => void;
   onMidiTransposeChange: (semitones: number) => void;
   onMidiInputTransposeChange: (semitones: number) => void;
-  onSustainTimeChange: (seconds: number) => void;
   onLowPassIntensityChange: (intensity: number) => void;
   onReverbIntensityChange: (intensity: number) => void;
   onEchoIntensityChange: (intensity: number) => void;
+  onResetAll: () => void;
 }
 
 interface ToggleRowProps {
@@ -90,26 +88,29 @@ interface ToggleRowProps {
   onToggle: () => void;
 }
 
-const ToggleRow: React.FC<ToggleRowProps> = ({ label, checked, onToggle }) => (
-  <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
-    <span className="text-xs font-medium text-white">{label}</span>
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={onToggle}
-      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-        checked ? 'bg-white' : 'bg-zinc-700'
-      }`}
-    >
-      <span
-        className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
-          checked ? 'translate-x-4.5 bg-black' : 'translate-x-1 bg-zinc-300'
+const ToggleRow: React.FC<ToggleRowProps> = ({ label, checked, onToggle }) => {
+  const gateRef = useRef(createCooldownGate(250));
+  return (
+    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+      <span className="text-xs font-medium text-white">{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => gateRef.current(onToggle)}
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+          checked ? 'bg-white' : 'bg-zinc-700'
         }`}
-      />
-    </button>
-  </div>
-);
+      >
+        <span
+          className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+            checked ? 'translate-x-4.5 bg-black' : 'translate-x-1 bg-zinc-300'
+          }`}
+        />
+      </button>
+    </div>
+  );
+};
 
 interface TransposeRowProps {
   label: string;
@@ -127,46 +128,49 @@ const TransposeRow: React.FC<TransposeRowProps> = ({
   downLabel,
   upLabel,
   resetTitle,
-}) => (
-  <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
-    <span className="text-xs font-medium text-white">{label}</span>
-    <div className="flex items-center gap-1 shrink-0">
-      <button
-        type="button"
-        onClick={() => onChange(value - 1)}
-        disabled={value <= -24}
-        title={downLabel}
-        aria-label={downLabel}
-        className="p-1 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
-      >
-        <Minus className="w-3.5 h-3.5" />
-      </button>
-      <button
-        type="button"
-        onClick={() => onChange(0)}
-        disabled={value === 0}
-        title={value === 0 ? 'No transpose' : resetTitle}
-        className={`min-w-8 px-1.5 py-0.5 rounded-md text-xs font-mono text-center transition-colors ${
-          value === 0
-            ? 'text-zinc-400 cursor-default'
-            : 'text-white bg-white/10 hover:bg-white/20 cursor-pointer'
-        }`}
-      >
-        {value > 0 ? `+${value}` : value}
-      </button>
-      <button
-        type="button"
-        onClick={() => onChange(value + 1)}
-        disabled={value >= 24}
-        title={upLabel}
-        aria-label={upLabel}
-        className="p-1 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
-      >
-        <Plus className="w-3.5 h-3.5" />
-      </button>
+}) => {
+  const gateRef = useRef(createCooldownGate(120));
+  return (
+    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+      <span className="text-xs font-medium text-white">{label}</span>
+      <div className="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={() => gateRef.current(() => onChange(value - 1))}
+          disabled={value <= -24}
+          title={downLabel}
+          aria-label={downLabel}
+          className="p-1 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+        >
+          <Minus className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => gateRef.current(() => onChange(0))}
+          disabled={value === 0}
+          title={value === 0 ? 'No transpose' : resetTitle}
+          className={`min-w-8 px-1.5 py-0.5 rounded-md text-xs font-mono text-center transition-colors ${
+            value === 0
+              ? 'text-zinc-400 cursor-default'
+              : 'text-white bg-white/10 hover:bg-white/20 cursor-pointer'
+          }`}
+        >
+          {value > 0 ? `+${value}` : value}
+        </button>
+        <button
+          type="button"
+          onClick={() => gateRef.current(() => onChange(value + 1))}
+          disabled={value >= 24}
+          title={upLabel}
+          aria-label={upLabel}
+          className="p-1 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+        </button>
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
   isSongActive,
@@ -174,20 +178,17 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
   leftSustain,
   rightSustain,
   hasBackground,
-  buttonIcon,
   isSamplerLoaded,
-  zenMode,
   fadeJankoMode,
+  showKeyLabels,
   touchscreenMode,
-  mobileMode,
+  portraitMode,
   hideMidiBar,
   leftNoteColor,
   rightNoteColor,
-  jankoBoardColor,
   jankoTranspose,
   midiTranspose,
   midiInputTranspose,
-  sustainTime,
   lowPassIntensity,
   reverbIntensity,
   echoIntensity,
@@ -199,35 +200,49 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
   onToggleRightSustain,
   onBackgroundSelected,
   onClearBackground,
-  onButtonIconSelected,
-  onClearButtonIcon,
-  onEnableZenMode,
   onToggleFadeJankoMode,
+  onToggleShowKeyLabels,
   onEnableTouchscreenMode,
-  onToggleMobileMode,
+  onTogglePortraitMode,
   onToggleHideMidiBar,
   onLeftNoteColorChange,
   onRightNoteColorChange,
-  onJankoBoardColorChange,
   onJankoTransposeChange,
   onMidiTransposeChange,
   onMidiInputTransposeChange,
-  onSustainTimeChange,
   onLowPassIntensityChange,
   onReverbIntensityChange,
   onEchoIntensityChange,
+  onResetAll,
 }) => {
   const midiInputRef = useRef<HTMLInputElement>(null);
   const bgInputRef = useRef<HTMLInputElement>(null);
-  const iconInputRef = useRef<HTMLInputElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
+  const mobileSettingsRef = useRef<HTMLDivElement>(null);
+  const sustainGatesRef = useRef({
+    left: createCooldownGate(300),
+    right: createCooldownGate(300),
+  });
+  const actionGateRef = useRef(createCooldownGate(250));
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isConfirmingReset, setIsConfirmingReset] = useState(false);
+
+  const handleDebouncedSustain = (side: 'left' | 'right', cb: () => void) => {
+    sustainGatesRef.current[side](cb);
+  };
   const [activeGroup, setActiveGroup] = useState<SettingsGroupId>('modes');
 
   useEffect(() => {
-    if (!isSettingsOpen) return;
+    if (!isSettingsOpen) {
+      setIsConfirmingReset(false);
+      return;
+    }
     const handleClickOutside = (e: MouseEvent) => {
-      if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        !settingsRef.current?.contains(target) &&
+        !mobileSettingsRef.current?.contains(target)
+      ) {
         setIsSettingsOpen(false);
       }
     };
@@ -245,6 +260,12 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
     };
   }, [isSettingsOpen]);
 
+  useEffect(() => {
+    if (!isConfirmingReset) return;
+    const timer = setTimeout(() => setIsConfirmingReset(false), 4000);
+    return () => clearTimeout(timer);
+  }, [isConfirmingReset]);
+
   return (
     <>
       {!isSamplerLoaded && (
@@ -253,6 +274,23 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
           className="fixed top-4 right-4 z-40 p-2 text-zinc-400 flex items-center justify-center select-none"
         >
           <Loader2 className="w-4 h-4 animate-spin" />
+        </div>
+      )}
+
+      {portraitMode && (
+        <div ref={mobileSettingsRef} className="fixed top-3 right-3 z-40 select-none">
+          <button
+            type="button"
+            onClick={() => actionGateRef.current(() => setIsSettingsOpen((prev) => !prev))}
+            title="Settings"
+            className={`p-2.5 rounded-full transition-colors cursor-pointer ${
+              isSettingsOpen
+                ? 'bg-white/15 text-white'
+                : 'text-zinc-300 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <Bolt className="w-7 h-7" />
+          </button>
         </div>
       )}
 
@@ -283,92 +321,97 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
           e.target.value = '';
         }}
       />
-      <input
-        ref={iconInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) onButtonIconSelected(file);
-          e.target.value = '';
-        }}
-      />
 
       {/* Primary Top Bar */}
-      <div className="flex items-center gap-4 px-5 py-3 bg-transparent">
-        {/* L / Settings / R Sustain Controls */}
-        <div className="flex items-center gap-4">
-          <button
-            type="button"
-            onClick={onToggleLeftSustain}
-            title="Toggle Left Board Sustain (1)"
-            aria-label="Toggle Left Board Sustain"
-            aria-pressed={leftSustain}
-            style={{
-              backgroundColor: buttonIcon ? 'transparent' : leftNoteColor,
-              borderColor: buttonIcon ? 'transparent' : leftNoteColor,
-            }}
-            className={`w-10 h-10 rounded-[32%] overflow-hidden transition-all cursor-pointer ${
-              buttonIcon ? 'border-0' : 'border-[3px]'
-            } ${(fadeJankoMode ? leftSustain : !leftSustain) ? 'opacity-100' : 'opacity-0'}`}
-          >
-            {buttonIcon && (
-              <img
-                src={buttonIcon}
-                alt=""
-                draggable={false}
-                className="w-full h-full object-contain pointer-events-none"
-              />
-            )}
-          </button>
+      {!portraitMode && (
+        <div className="flex items-center gap-4 px-5 py-2 bg-transparent">
+          {/* L / Settings / R Sustain Controls */}
+          <div className="flex items-center gap-4">
+            <div className="relative flex items-center">
+              <SustainTrail direction="left" active={leftSustain} color={leftNoteColor} />
+              <button
+                type="button"
+                onClick={() => handleDebouncedSustain('left', onToggleLeftSustain)}
+                title="Toggle Left Board Sustain (1)"
+                aria-label="Toggle Left Board Sustain"
+                aria-pressed={leftSustain}
+                style={{
+                  containerType: 'size',
+                  width: 'clamp(36px, calc(30vw / 6.5 - 4px), 64px)',
+                  height: 'clamp(36px, calc(30vw / 6.5 - 4px), 64px)',
+                  backgroundColor: leftNoteColor,
+                  borderColor: leftNoteColor,
+                  color: isLightColor(leftNoteColor) ? '#09090b' : '#ffffff',
+                }}
+                className={`rounded-[32%] overflow-hidden border-[3px] transition-all cursor-pointer flex items-center justify-center ${
+                  leftSustain ? 'opacity-0' : 'opacity-100'
+                }`}
+              >
+                {showKeyLabels && (
+                  <span
+                    className="font-bold leading-none select-none pointer-events-none"
+                    style={{ fontSize: '36cqw' }}
+                  >
+                    1
+                  </span>
+                )}
+              </button>
+            </div>
 
-          {/* Settings Button */}
-          <button
-            type="button"
-            onClick={() => setIsSettingsOpen((prev) => !prev)}
-            title="Settings"
-            className={`p-2.5 rounded-full transition-colors cursor-pointer ${
-              isSettingsOpen
-                ? 'bg-white/15 text-white'
-                : 'text-zinc-300 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            <Settings className="w-7 h-7" />
-          </button>
+            {/* Settings Button */}
+            <button
+              type="button"
+              onClick={() => actionGateRef.current(() => setIsSettingsOpen((prev) => !prev))}
+              title="Settings"
+              className={`p-2.5 rounded-full transition-colors cursor-pointer ${
+                isSettingsOpen
+                  ? 'bg-white/15 text-white'
+                  : 'text-zinc-300 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <Bolt className="w-7 h-7" />
+            </button>
 
-          <button
-            type="button"
-            onClick={onToggleRightSustain}
-            title="Toggle Right Board Sustain (\)"
-            aria-label="Toggle Right Board Sustain"
-            aria-pressed={rightSustain}
-            style={{
-              backgroundColor: buttonIcon ? 'transparent' : rightNoteColor,
-              borderColor: buttonIcon ? 'transparent' : rightNoteColor,
-            }}
-            className={`w-10 h-10 rounded-[32%] overflow-hidden transition-all cursor-pointer ${
-              buttonIcon ? 'border-0' : 'border-[3px]'
-            } ${(fadeJankoMode ? rightSustain : !rightSustain) ? 'opacity-100' : 'opacity-0'}`}
-          >
-            {buttonIcon && (
-              <img
-                src={buttonIcon}
-                alt=""
-                draggable={false}
-                className="w-full h-full object-contain pointer-events-none"
-              />
-            )}
-          </button>
+            <div className="relative flex items-center">
+              <button
+                type="button"
+                onClick={() => handleDebouncedSustain('right', onToggleRightSustain)}
+                title="Toggle Right Board Sustain (\)"
+                aria-label="Toggle Right Board Sustain"
+                aria-pressed={rightSustain}
+                style={{
+                  containerType: 'size',
+                  width: 'clamp(36px, calc(30vw / 6.5 - 4px), 64px)',
+                  height: 'clamp(36px, calc(30vw / 6.5 - 4px), 64px)',
+                  backgroundColor: rightNoteColor,
+                  borderColor: rightNoteColor,
+                  color: isLightColor(rightNoteColor) ? '#09090b' : '#ffffff',
+                }}
+                className={`rounded-[32%] overflow-hidden border-[3px] transition-all cursor-pointer flex items-center justify-center ${
+                  rightSustain ? 'opacity-0' : 'opacity-100'
+                }`}
+              >
+                {showKeyLabels && (
+                  <span
+                    className="font-bold leading-none select-none pointer-events-none"
+                    style={{ fontSize: '36cqw' }}
+                  >
+                    \
+                  </span>
+                )}
+              </button>
+              <SustainTrail direction="right" active={rightSustain} color={rightNoteColor} />
+            </div>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Second Row: Song Transport & Timeline */}
       {isSongActive && !hideMidiBar && (
         <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-zinc-950/75 backdrop-blur-md border border-white/10 shadow-xl">
           <button
             type="button"
-            onClick={onTogglePlay}
+            onClick={() => actionGateRef.current(onTogglePlay)}
             title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
             className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
           >
@@ -381,7 +424,7 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
 
           <button
             type="button"
-            onClick={onClearSong}
+            onClick={() => actionGateRef.current(onClearSong)}
             title="Clear song"
             className="p-1.5 rounded-full text-zinc-400 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
           >
@@ -419,6 +462,36 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
                 );
               })}
             </nav>
+            <div className="mt-auto pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() =>
+                  actionGateRef.current(() => {
+                    if (!isConfirmingReset) {
+                      setIsConfirmingReset(true);
+                      return;
+                    }
+                    setIsConfirmingReset(false);
+                    onResetAll();
+                  })
+                }
+                title={
+                  isConfirmingReset
+                    ? 'Click again to confirm resetting all settings'
+                    : 'Reset all settings to default'
+                }
+                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer text-left ${
+                  isConfirmingReset
+                    ? 'bg-red-500/15 text-red-400 hover:bg-red-500/25'
+                    : 'text-zinc-400 hover:text-red-400 hover:bg-white/5'
+                }`}
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {isConfirmingReset ? 'Are you sure?' : 'Reset All'}
+                </span>
+              </button>
+            </div>
           </div>
 
           {/* Right Content Pane */}
@@ -442,21 +515,25 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
               <div className="rounded-xl bg-white/[0.04] border border-white/10 divide-y divide-white/10 overflow-hidden">
                 {activeGroup === 'modes' && (
                   <>
-                    <ToggleRow label="Zen Mode" checked={zenMode} onToggle={onEnableZenMode} />
                     <ToggleRow
-                      label="Performance Mode"
-                      checked={fadeJankoMode}
+                      label="Toggle Wicki"
+                      checked={!fadeJankoMode}
                       onToggle={onToggleFadeJankoMode}
                     />
                     <ToggleRow
-                      label="Touchscreen Mode"
-                      checked={touchscreenMode}
-                      onToggle={onEnableTouchscreenMode}
+                      label="Key Labels"
+                      checked={showKeyLabels}
+                      onToggle={onToggleShowKeyLabels}
                     />
                     <ToggleRow
-                      label="Mobile Mode"
-                      checked={mobileMode}
-                      onToggle={onToggleMobileMode}
+                      label="Portrait Mode"
+                      checked={portraitMode}
+                      onToggle={onTogglePortraitMode}
+                    />
+                    <ToggleRow
+                      label="Easy Mode"
+                      checked={touchscreenMode}
+                      onToggle={onEnableTouchscreenMode}
                     />
                   </>
                 )}
@@ -500,25 +577,6 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
                         </div>
                       </div>
                     ))}
-                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
-                      <span className="text-xs font-medium text-white">Sustain Timer</span>
-                      <div className="flex items-center gap-2.5 shrink-0">
-                        <input
-                          type="range"
-                          min={0.1}
-                          max={10}
-                          step={0.1}
-                          value={sustainTime}
-                          onChange={(e) => onSustainTimeChange(Number.parseFloat(e.target.value))}
-                          aria-label="Sustain Timer"
-                          title={`Sustain Timer: ${sustainTime.toFixed(1)}s`}
-                          className="w-28 cursor-pointer"
-                        />
-                        <span className="w-9 text-right text-xs font-mono text-zinc-300 tabular-nums">
-                          {sustainTime.toFixed(1)}s
-                        </span>
-                      </div>
-                    </div>
                   </>
                 )}
 
@@ -557,18 +615,6 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
                     </div>
 
                     <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
-                      <span className="text-xs font-medium text-white">Jankó Board Color</span>
-                      <input
-                        type="color"
-                        value={jankoBoardColor}
-                        onChange={(e) => onJankoBoardColorChange(e.target.value)}
-                        aria-label="Jankó board color"
-                        title="Jankó board color"
-                        className="w-6 h-6 rounded-full border border-white/20 bg-transparent cursor-pointer p-0 shrink-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-none"
-                      />
-                    </div>
-
-                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
                       <span className="text-xs font-medium text-white">Background</span>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
@@ -586,41 +632,6 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
                             onClick={onClearBackground}
                             title="Remove custom background"
                             aria-label="Remove custom background"
-                            className="p-1.5 rounded-full text-zinc-400 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-xs font-medium text-white">Button Icon</span>
-                        {buttonIcon && (
-                          <img
-                            src={buttonIcon}
-                            alt="Custom button icon"
-                            className="w-4 h-4 rounded object-contain bg-white/5 shrink-0"
-                          />
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => iconInputRef.current?.click()}
-                          title="Set custom icon for buttons and notes"
-                          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs font-medium text-white transition-colors cursor-pointer"
-                        >
-                          <ImageIcon className="w-3.5 h-3.5" />
-                          {buttonIcon ? 'Change' : 'Set'}
-                        </button>
-                        {buttonIcon && (
-                          <button
-                            type="button"
-                            onClick={onClearButtonIcon}
-                            title="Reset custom button icon"
-                            aria-label="Reset custom button icon"
                             className="p-1.5 rounded-full text-zinc-400 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
                           >
                             <X className="w-3.5 h-3.5" />

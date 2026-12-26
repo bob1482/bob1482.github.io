@@ -14,8 +14,10 @@ import {
   WICKI_MOBILE_BOARD_ROWS,
   WICKI_MOBILE_BOARD_WIDTH_UNITS,
   isBlackMidi,
+  isLightColor,
   getMidiNoteName,
   getJianpuNote,
+  getWickiKeyboardLabel,
 } from '@/lib/pianoGeometry';
 import { midiManager } from '@/lib/midiEngine';
 import type { NoteSide } from '@/lib/audioEngine';
@@ -23,10 +25,10 @@ import type { NoteSide } from '@/lib/audioEngine';
 interface WickiBoardProps {
   side: 'left' | 'right';
   fadeJankoMode?: boolean;
+  showKeyLabels?: boolean;
   leftNoteColor?: string;
   rightNoteColor?: string;
   boardColor?: string;
-  buttonIcon?: string;
   midiInputTranspose?: number;
   maximized?: boolean;
   mobileMode?: boolean;
@@ -34,22 +36,13 @@ interface WickiBoardProps {
   onNoteOff: (midi: number, inputId?: string, side?: 'left' | 'right') => void;
 }
 
-function isLightColor(hex: string): boolean {
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) return true;
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.5;
-}
-
 export const WickiBoard: React.FC<WickiBoardProps> = memo(({
   side,
   fadeJankoMode = false,
+  showKeyLabels = true,
   leftNoteColor = '#ffffff',
   rightNoteColor = '#ffffff',
   boardColor = '#ffffff',
-  buttonIcon = '',
   midiInputTranspose = 0,
   maximized = false,
   mobileMode = false,
@@ -86,17 +79,10 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
   rightColorRef.current = rightNoteColor;
   const boardColorRef = useRef(boardColor);
   boardColorRef.current = boardColor;
-  const buttonIconRef = useRef(buttonIcon);
-  buttonIconRef.current = buttonIcon;
   const midiInputTransposeRef = useRef(midiInputTranspose);
   midiInputTransposeRef.current = midiInputTranspose;
 
   const applyInactiveStyle = useCallback((el: HTMLDivElement, isBlack: boolean, color: string) => {
-    if (buttonIconRef.current) {
-      el.style.backgroundColor = '';
-      el.style.borderColor = 'transparent';
-      return;
-    }
     el.style.backgroundColor = isBlack ? '' : color;
     el.style.borderColor = color;
   }, []);
@@ -130,7 +116,7 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
         }
       });
     });
-  }, [fadeJankoMode, boardColor, buttonIcon, midiInputTranspose, applyInactiveStyle]);
+  }, [fadeJankoMode, boardColor, midiInputTranspose, applyInactiveStyle]);
 
   useEffect(() => {
     const handleNoteOn = (
@@ -140,9 +126,8 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
       inputId?: string,
       noteSide?: NoteSide
     ) => {
-      const isJankoMouseInput = Boolean(inputId?.startsWith('pointer:'));
       const resolvedSide = noteSide === 'left' || noteSide === 'right' ? noteSide : (midi >= 60 ? 'right' : 'left');
-      if (!mobileModeRef.current && !isJankoMouseInput && resolvedSide !== side) return;
+      if (!mobileModeRef.current && resolvedSide !== side) return;
 
       const boardMidi = midi - midiInputTransposeRef.current;
       const elements = keyElementsRef.current.get(boardMidi);
@@ -163,13 +148,8 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
       elements.forEach((el) => {
         if (fadeJankoModeRef.current) {
           el.style.transition = 'none';
-          if (buttonIconRef.current) {
-            el.style.borderColor = 'transparent';
-            el.style.backgroundColor = '';
-          } else {
-            el.style.borderColor = color;
-            el.style.backgroundColor = isBlack ? '' : color;
-          }
+          el.style.borderColor = color;
+          el.style.backgroundColor = isBlack ? '' : color;
           el.style.opacity = '1';
         } else {
           el.style.transition = '';
@@ -317,7 +297,7 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
           ? `min(calc(50vw - 16px), calc((100dvh - 16px) * ${boardWidthUnits} / ${boardRows}))`
           : mobileMode
             ? `min(100cqw, calc(100cqh * ${boardWidthUnits} / ${boardRows}))`
-            : 'clamp(260px, 30vw, 440px)',
+            : `min(calc(50cqw - 8px), calc(100cqh * ${boardWidthUnits} / ${boardRows}))`,
         aspectRatio: `${boardWidthUnits} / ${boardRows}`,
       }}
     >
@@ -326,6 +306,9 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
         const isBlack = isBlackMidi(soundingMidi);
         const noteName = getMidiNoteName(soundingMidi);
         const jianpu = getJianpuNote(soundingMidi);
+        const keyLabel = showKeyLabels && !maximized && !mobileMode
+          ? getWickiKeyboardLabel(key.row, key.col, side)
+          : null;
         const topDots = jianpu.octaveOffset > 0 ? jianpu.octaveOffset : 0;
         const bottomDots = jianpu.octaveOffset < 0 ? -jianpu.octaveOffset : 0;
         const labelColor = isBlack
@@ -364,25 +347,23 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
                 }
               }}
               className={`relative overflow-hidden w-full aspect-square rounded-[32%] transition-all duration-75 pointer-events-none flex flex-col items-center justify-center ${
-                buttonIcon ? 'bg-transparent border-0' : isBlack ? 'bg-transparent border-[4px]' : 'border-[3px]'
+                isBlack ? 'bg-transparent border-[4px]' : 'border-[3px]'
               }`}
               style={{
                 containerType: 'size',
-                backgroundColor: buttonIcon || isBlack ? undefined : boardColor,
-                borderColor: buttonIcon ? 'transparent' : boardColor,
+                backgroundColor: isBlack ? undefined : boardColor,
+                borderColor: boardColor,
                 color: labelColor,
                 opacity: fadeJankoMode ? 0 : undefined,
               }}
             >
-              {buttonIcon && (
-                <img
-                  src={buttonIcon}
-                  alt=""
-                  draggable={false}
-                  className={`absolute inset-0 w-full h-full object-contain pointer-events-none ${
-                    isBlack ? 'opacity-65' : ''
-                  }`}
-                />
+              {keyLabel && (
+                <span
+                  className="relative z-10 font-bold leading-none select-none pointer-events-none"
+                  style={{ fontSize: '36cqw' }}
+                >
+                  {keyLabel}
+                </span>
               )}
               {maximized && (
                 <>
