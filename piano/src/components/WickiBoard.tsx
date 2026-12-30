@@ -7,11 +7,13 @@ import {
   WICKI_TOUCH_LEFT_KEYS,
   WICKI_TOUCH_RIGHT_KEYS,
   WICKI_MOBILE_KEYS,
+  WICKI_MOBILE_FULLSCREEN_KEYS,
   WICKI_BOARD_ROWS,
   WICKI_BOARD_WIDTH_UNITS,
   WICKI_TOUCH_BOARD_ROWS,
   WICKI_TOUCH_BOARD_WIDTH_UNITS,
   WICKI_MOBILE_BOARD_ROWS,
+  WICKI_MOBILE_FULLSCREEN_BOARD_ROWS,
   WICKI_MOBILE_BOARD_WIDTH_UNITS,
   isBlackMidi,
   isLightColor,
@@ -32,6 +34,7 @@ interface WickiBoardProps {
   midiInputTranspose?: number;
   maximized?: boolean;
   mobileMode?: boolean;
+  isFullscreen?: boolean;
   onNoteOn: (midi: number, velocity?: number, inputId?: string, side?: 'left' | 'right') => void;
   onNoteOff: (midi: number, inputId?: string, side?: 'left' | 'right') => void;
 }
@@ -46,18 +49,19 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
   midiInputTranspose = 0,
   maximized = false,
   mobileMode = false,
+  isFullscreen = false,
   onNoteOn,
   onNoteOff,
 }) => {
   const keys = maximized
     ? (side === 'left' ? WICKI_TOUCH_LEFT_KEYS : WICKI_TOUCH_RIGHT_KEYS)
     : mobileMode
-      ? WICKI_MOBILE_KEYS
+      ? (isFullscreen ? WICKI_MOBILE_FULLSCREEN_KEYS : WICKI_MOBILE_KEYS)
       : (side === 'left' ? WICKI_LEFT_KEYS : WICKI_RIGHT_KEYS);
   const boardRows = maximized
     ? WICKI_TOUCH_BOARD_ROWS
     : mobileMode
-      ? WICKI_MOBILE_BOARD_ROWS
+      ? (isFullscreen ? WICKI_MOBILE_FULLSCREEN_BOARD_ROWS : WICKI_MOBILE_BOARD_ROWS)
       : WICKI_BOARD_ROWS;
   const boardWidthUnits = maximized
     ? WICKI_TOUCH_BOARD_WIDTH_UNITS
@@ -102,7 +106,7 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
 
   useEffect(() => {
     resetAllKeys();
-  }, [midiInputTranspose, mobileMode, resetAllKeys]);
+  }, [midiInputTranspose, mobileMode, isFullscreen, resetAllKeys]);
 
   useEffect(() => {
     keyElementsRef.current.forEach((elements, midi) => {
@@ -346,8 +350,8 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
                   keyElementsRef.current.delete(key.midi);
                 }
               }}
-              className={`relative overflow-hidden w-full aspect-square rounded-[32%] transition-all duration-75 pointer-events-none flex flex-col items-center justify-center ${
-                isBlack ? 'bg-transparent border-[4px]' : 'border-[3px]'
+              className={`relative overflow-hidden w-full aspect-square rounded-[32%] transition-all duration-75 pointer-events-none flex flex-col items-center justify-center border-0 ${
+                isBlack ? 'bg-transparent' : ''
               }`}
               style={{
                 containerType: 'size',
@@ -357,6 +361,15 @@ export const WickiBoard: React.FC<WickiBoardProps> = memo(({
                 opacity: fadeJankoMode ? 0 : undefined,
               }}
             >
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 rounded-[inherit] pointer-events-none"
+                style={{
+                  borderStyle: 'solid',
+                  borderColor: 'inherit',
+                  borderWidth: isBlack ? '8cqw' : '6cqw',
+                }}
+              />
               {keyLabel && (
                 <span
                   className="relative z-10 font-bold leading-none select-none pointer-events-none"

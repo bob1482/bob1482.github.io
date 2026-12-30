@@ -18,6 +18,8 @@ import {
   FileMusic,
   Volume2,
   RotateCcw,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import { TimelineScrubber } from './controls/TimelineScrubber';
 import { SustainTrail } from './controls/SustainTrail';
@@ -48,6 +50,7 @@ interface ControlsOverlayProps {
   fadeJankoMode: boolean;
   showKeyLabels: boolean;
   touchscreenMode: boolean;
+  isFullscreen: boolean;
   portraitMode: boolean;
   hideMidiBar: boolean;
   leftNoteColor: string;
@@ -69,6 +72,7 @@ interface ControlsOverlayProps {
   onToggleFadeJankoMode: () => void;
   onToggleShowKeyLabels: () => void;
   onEnableTouchscreenMode: () => void;
+  onToggleFullscreen: () => void;
   onTogglePortraitMode: () => void;
   onToggleHideMidiBar: () => void;
   onLeftNoteColorChange: (color: string) => void;
@@ -182,6 +186,7 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
   fadeJankoMode,
   showKeyLabels,
   touchscreenMode,
+  isFullscreen,
   portraitMode,
   hideMidiBar,
   leftNoteColor,
@@ -203,6 +208,7 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
   onToggleFadeJankoMode,
   onToggleShowKeyLabels,
   onEnableTouchscreenMode,
+  onToggleFullscreen,
   onTogglePortraitMode,
   onToggleHideMidiBar,
   onLeftNoteColorChange,
@@ -278,12 +284,17 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
       )}
 
       {portraitMode && (
-        <div ref={mobileSettingsRef} className="fixed top-3 right-3 z-40 select-none">
+        <div
+          ref={mobileSettingsRef}
+          className={`fixed top-[2px] ${
+            isFullscreen ? 'left-[2px]' : 'right-[2px]'
+          } z-40 select-none`}
+        >
           <button
             type="button"
             onClick={() => actionGateRef.current(() => setIsSettingsOpen((prev) => !prev))}
             title="Settings"
-            className={`p-2.5 rounded-full transition-colors cursor-pointer ${
+            className={`p-1 rounded-full transition-colors cursor-pointer ${
               isSettingsOpen
                 ? 'bg-white/15 text-white'
                 : 'text-zinc-300 hover:text-white hover:bg-white/10'
@@ -296,7 +307,7 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
 
       <div
         ref={settingsRef}
-        className="fixed top-3 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-2 select-none"
+        className="fixed top-[2px] left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-1 select-none"
       >
       {/* Hidden File Inputs */}
       <input
@@ -324,7 +335,7 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
 
       {/* Primary Top Bar */}
       {!portraitMode && (
-        <div className="flex items-center gap-4 px-5 py-2 bg-transparent">
+        <div className="flex items-center gap-4 px-5 py-0 bg-transparent">
           {/* L / Settings / R Sustain Controls */}
           <div className="flex items-center gap-4">
             <div className="relative flex items-center">
@@ -363,7 +374,7 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
               type="button"
               onClick={() => actionGateRef.current(() => setIsSettingsOpen((prev) => !prev))}
               title="Settings"
-              className={`p-2.5 rounded-full transition-colors cursor-pointer ${
+              className={`p-1 rounded-full transition-colors cursor-pointer ${
                 isSettingsOpen
                   ? 'bg-white/15 text-white'
                   : 'text-zinc-300 hover:text-white hover:bg-white/10'
@@ -437,11 +448,14 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
       {isSettingsOpen && (
         <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 w-[440px] sm:w-[480px] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-120px)] rounded-2xl bg-zinc-950/95 backdrop-blur-md border border-white/10 shadow-2xl flex overflow-hidden">
           {/* Left Sidebar */}
-          <div className="w-36 sm:w-40 shrink-0 border-r border-white/10 bg-zinc-900/50 p-2 flex flex-col">
-            <div className="px-2.5 py-2 text-xs font-semibold text-zinc-200 tracking-wide">
+          <div className="w-36 sm:w-40 shrink-0 border-r border-white/10 bg-zinc-900/50 p-2 flex flex-col min-h-0">
+            <div className="px-2.5 py-2 text-xs font-semibold text-zinc-200 tracking-wide shrink-0">
               Settings
             </div>
-            <nav aria-label="Settings groups" className="flex flex-col gap-0.5 mt-1">
+            <nav
+              aria-label="Settings groups"
+              className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-0.5 mt-1"
+            >
               {SETTINGS_GROUPS.map(({ id, label, Icon }) => {
                 const isActive = activeGroup === id;
                 return (
@@ -462,7 +476,7 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
                 );
               })}
             </nav>
-            <div className="mt-auto pt-2 border-t border-white/10">
+            <div className="mt-auto pt-2 border-t border-white/10 shrink-0">
               <button
                 type="button"
                 onClick={() =>
@@ -535,6 +549,27 @@ export const ControlsOverlay: React.FC<ControlsOverlayProps> = ({
                       checked={touchscreenMode}
                       onToggle={onEnableTouchscreenMode}
                     />
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                      <span className="text-xs font-medium text-white">Fullscreen</span>
+                      <button
+                        type="button"
+                        onClick={onToggleFullscreen}
+                        title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs font-medium text-white transition-colors cursor-pointer"
+                      >
+                        {isFullscreen ? (
+                          <>
+                            <Minimize2 className="w-3.5 h-3.5" />
+                            Exit
+                          </>
+                        ) : (
+                          <>
+                            <Maximize2 className="w-3.5 h-3.5" />
+                            Enter
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </>
                 )}
 

@@ -33,6 +33,7 @@ export default function Home() {
   const [fadeJankoMode, setFadeJankoMode] = useState(true);
   const [showKeyLabels, setShowKeyLabels] = useState(true);
   const [touchscreenMode, setTouchscreenMode] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [portraitMode, setPortraitMode] = useState(false);
   const [isPortrait, setIsPortrait] = useState(false);
   const [hideMidiBar, setHideMidiBar] = useState(false);
@@ -78,6 +79,7 @@ export default function Home() {
     };
   }, []);
   const autoPortraitRef = useRef(false);
+  const orientationLockedRef = useRef(false);
   const portraitModeRef = useRef(portraitMode);
   portraitModeRef.current = portraitMode;
   const touchscreenModeRef = useRef(touchscreenMode);
@@ -300,18 +302,48 @@ export default function Home() {
     });
   }, []);
 
-  const requestFullscreen = useCallback(() => {
+  const requestFullscreen = useCallback((): Promise<void> => {
     const doc = document as Document & { webkitFullscreenElement?: Element | null };
-    if (doc.fullscreenElement || doc.webkitFullscreenElement) return;
+    if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+      return Promise.resolve();
+    }
     const el = document.documentElement as HTMLElement & {
       webkitRequestFullscreen?: () => Promise<void> | void;
     };
     if (el.requestFullscreen) {
-      void el.requestFullscreen().catch(() => {});
-    } else if (el.webkitRequestFullscreen) {
-      void Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
+      return el.requestFullscreen().catch(() => {});
+    }
+    if (el.webkitRequestFullscreen) {
+      return Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
+    }
+    return Promise.resolve();
+  }, []);
+
+  const unlockOrientation = useCallback(() => {
+    if (!orientationLockedRef.current) return;
+    orientationLockedRef.current = false;
+    try {
+      window.screen?.orientation?.unlock?.();
+    } catch {
+      // Ignore browsers that throw on unlock
     }
   }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    if (doc.fullscreenElement || doc.webkitFullscreenElement) {
+      if (doc.exitFullscreen) {
+        void doc.exitFullscreen().catch(() => {});
+      } else if (doc.webkitExitFullscreen) {
+        void Promise.resolve(doc.webkitExitFullscreen()).catch(() => {});
+      }
+    } else {
+      void requestFullscreen();
+    }
+  }, [requestFullscreen]);
 
   const snapshotPreTouchState = useCallback(() => {
     if (preTouchStateRef.current) return;
@@ -369,17 +401,34 @@ export default function Home() {
   }, []);
 
   const handleEnableTouchscreenMode = useCallback(() => {
-    requestFullscreen();
     applyTouchPerformanceAndSustain();
+    touchscreenModeRef.current = true;
     setTouchscreenMode(true);
+    void requestFullscreen().then(() => {
+      if (!touchscreenModeRef.current) return;
+      if (window.innerHeight <= window.innerWidth) return;
+      const orientation = window.screen?.orientation as
+        | (ScreenOrientation & { lock?: (orientation: string) => Promise<void> })
+        | undefined;
+      if (orientation?.lock) {
+        void orientation
+          .lock('landscape')
+          .then(() => {
+            orientationLockedRef.current = true;
+          })
+          .catch(() => {});
+      }
+    });
   }, [requestFullscreen, applyTouchPerformanceAndSustain]);
 
   const exitTouchscreenMode = useCallback(() => {
+    touchscreenModeRef.current = false;
     setTouchscreenMode(false);
+    unlockOrientation();
     if (!portraitModeRef.current) {
       restorePreTouchState();
     }
-  }, [restorePreTouchState]);
+  }, [unlockOrientation, restorePreTouchState]);
 
   useEffect(() => {
     const updateOrientation = () => {
@@ -403,6 +452,20 @@ export default function Home() {
     window.addEventListener('resize', updateOrientation);
     return () => window.removeEventListener('resize', updateOrientation);
   }, [applyTouchPerformanceAndSustain, restorePreTouchState]);
+
+  useEffect(() => {
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    const syncFullscreen = () => {
+      setIsFullscreen(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    syncFullscreen();
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen);
+    };
+  }, []);
 
   useEffect(() => {
     if (!touchscreenMode) return;
@@ -502,7 +565,9 @@ export default function Home() {
 
     setFadeJankoMode(true);
     setShowKeyLabels(true);
+    touchscreenModeRef.current = false;
     setTouchscreenMode(false);
+    unlockOrientation();
     setPortraitMode(false);
     setHideMidiBar(false);
 
@@ -545,7 +610,7 @@ export default function Home() {
 
     await removeCustomBackgroundFromDB();
     setBackgroundImage('');
-  }, []);
+  }, [unlockOrientation]);
 
   // QWERTY Keyboard, 1 / Backslash Sustain & Transport Hotkeys
   useEffect(() => {
@@ -790,6 +855,7 @@ export default function Home() {
           fadeJankoMode={fadeJankoMode}
           showKeyLabels={showKeyLabels}
           touchscreenMode={touchscreenMode}
+          isFullscreen={isFullscreen}
           portraitMode={portraitMode}
           hideMidiBar={hideMidiBar}
           leftNoteColor={leftNoteColor}
@@ -811,6 +877,7 @@ export default function Home() {
           onToggleFadeJankoMode={handleToggleFadeJankoMode}
           onToggleShowKeyLabels={handleToggleShowKeyLabels}
           onEnableTouchscreenMode={handleEnableTouchscreenMode}
+          onToggleFullscreen={handleToggleFullscreen}
           onTogglePortraitMode={handleTogglePortraitMode}
           onToggleHideMidiBar={handleToggleHideMidiBar}
           onLeftNoteColorChange={handleLeftNoteColorChange}
@@ -839,12 +906,13 @@ export default function Home() {
 
           {portraitMode && !touchscreenMode ? (
             <div
-              className="absolute inset-x-1 top-10 bottom-1 z-20 flex items-end justify-center pointer-events-none"
+              className="absolute inset-[2px] z-20 flex items-center justify-center pointer-events-none"
               style={{ containerType: 'size' }}
             >
               <WickiBoard
                 side="right"
                 mobileMode
+                isFullscreen={isFullscreen}
                 fadeJankoMode={fadeJankoMode}
                 showKeyLabels={showKeyLabels}
                 leftNoteColor={leftNoteColor}
@@ -860,14 +928,14 @@ export default function Home() {
               <div
                 className={
                   touchscreenMode
-                    ? 'w-full h-full flex items-center justify-between px-2'
-                    : 'absolute inset-x-2 bottom-2 z-20 flex items-end justify-between pointer-events-none'
+                    ? 'w-full h-full flex items-center justify-between px-[2px]'
+                    : 'absolute inset-x-[2px] bottom-[2px] z-20 flex items-end justify-between pointer-events-none'
                 }
                 style={
                   touchscreenMode
                     ? undefined
                     : {
-                        top: 'calc(clamp(36px, calc(30vw / 6.5 - 4px), 64px) + 26px)',
+                        top: 'calc(clamp(36px, calc(30vw / 6.5 - 4px), 64px) + 4px)',
                         containerType: 'size',
                       }
                 }

@@ -343,8 +343,8 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
                     keyElementsRef.current.delete(elementKey);
                   }
                 }}
-                className={`relative overflow-hidden w-full aspect-square rounded-[32%] transition-all duration-75 pointer-events-none flex items-center justify-center ${
-                  isBlack ? 'bg-transparent border-[3px]' : 'border-2'
+                className={`relative overflow-hidden w-full aspect-square rounded-[32%] transition-all duration-75 pointer-events-none flex items-center justify-center border-0 ${
+                  isBlack ? 'bg-transparent' : ''
                 }`}
                 style={{
                   containerType: 'size',
@@ -354,6 +354,15 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = memo(({
                   opacity: fadeJankoMode ? 0 : undefined,
                 }}
               >
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-[inherit] pointer-events-none"
+                  style={{
+                    borderStyle: 'solid',
+                    borderColor: 'inherit',
+                    borderWidth: isBlack ? '8cqw' : '6cqw',
+                  }}
+                />
                 {keyLabel && (
                   <span
                     className="relative z-10 font-bold leading-none select-none pointer-events-none"
