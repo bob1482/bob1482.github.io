@@ -99,7 +99,7 @@ export const SynthesiaCanvas: React.FC<SynthesiaCanvasProps> = ({
     const { minMidi, maxMidi } = getJankoRangeBounds(rangeMode);
 
     const sustainBtnSize = Math.max(36, Math.min(64, (width * 0.3) / 6.5 - 4));
-    const topClearance = 26 + sustainBtnSize;
+    const topClearance = 4 + sustainBtnSize;
 
     const drawNoteBlock = (
       boardMidi: number,
